@@ -1,6 +1,8 @@
 import { ImageFormat } from "@electron/types/types";
 
 export type ImageUpscalePayload = {
+  /** face model in the file name, e.g. "_gfpgan" */
+  tag?: string;
   imagePath: string;
   outputPath: string;
   scale: string;
@@ -18,6 +20,8 @@ export type ImageUpscalePayload = {
 };
 
 export type DoubleUpscalePayload = {
+  /** face model in the file name, e.g. "_gfpgan" */
+  tag?: string;
   model: string;
   /**
    * The path to the image to upscale.

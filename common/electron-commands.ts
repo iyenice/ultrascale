@@ -49,6 +49,7 @@ const ELECTRON_COMMANDS = {
   CROP_IMAGE: "Workspace: Crop Image",
   PREPARE_INPUT: "Workspace: Prepare Input",
   FILE_INFO: "Workspace: File Info",
+  THUMBNAIL: "Workspace: Thumbnail",
   SHOW_ITEM: "Workspace: Show Item In Folder",
   GET_GPUS: "System: Get GPUs",
   ENGINES_GET: "Engines: Get State",

@@ -5,10 +5,9 @@ import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 const logit = (...args: any) => {
   const mainWindow = getMainWindow();
   if (!mainWindow) return;
+  // The engine prints a percentage per tile, thousands on a large image.
+  if (args.length === 1 && /^[\s\d.,%]*$/.test(String(args[0]))) return;
   log.log(...args);
-  // if (process.env.NODE_ENV === "development") {
-  //   return;
-  // }
   mainWindow.webContents.send(ELECTRON_COMMANDS.LOG, args.join(" "));
 };
 

@@ -127,7 +127,7 @@ const ControlPanel = () => {
         outHeight: undefined,
         outSize: undefined,
       });
-      runQueue([active.id]);
+      runQueue([active.id], true);
     }
   };
 

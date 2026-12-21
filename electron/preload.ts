@@ -1,4 +1,4 @@
-import { ipcRenderer, contextBridge } from "electron";
+import { ipcRenderer, contextBridge, webUtils } from "electron";
 import {
   getAppVersion,
   getDeviceSpecs,
@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld("electron", {
   },
   invoke: (command: string, payload: any) =>
     ipcRenderer.invoke(command, payload),
+  // File.path no longer exists in Electron 32+
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   platform: getPlatform(),
   getSystemInfo: async () => await getDeviceSpecs(),
   getAppVersion: async () => await getAppVersion(),

@@ -121,6 +121,26 @@ export function registerWorkspace() {
     return out;
   });
 
+  // Small preview for the file strip, plus the size as shown (after rotation).
+  ipcMain.handle(ELECTRON_COMMANDS.THUMBNAIL, async (_e, filePath: string) => {
+    try {
+      const image = openImage(require("sharp"), filePath);
+      const meta = await image.metadata();
+      const small = await image
+        .rotate()
+        .resize(176, 132, { fit: "cover" })
+        .webp({ quality: 75 })
+        .toBuffer();
+      return {
+        src: `data:image/webp;base64,${small.toString("base64")}`,
+        width: meta.autoOrient?.width ?? meta.width ?? 0,
+        height: meta.autoOrient?.height ?? meta.height ?? 0,
+      };
+    } catch {
+      return null;
+    }
+  });
+
   // Read file size and dimensions for finished results.
   ipcMain.handle(ELECTRON_COMMANDS.FILE_INFO, async (_e, filePath: string) => {
     try {

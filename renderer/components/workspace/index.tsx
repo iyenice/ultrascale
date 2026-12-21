@@ -115,8 +115,8 @@ const Workspace = () => {
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const paths = Array.from(e.dataTransfer.files as any)
-      .map((file: any) => file.path)
+    const paths = Array.from(e.dataTransfer.files)
+      .map((file) => window.electron.getPathForFile(file))
       .filter(Boolean);
     if (paths.length === 0) return;
     addPaths(await window.electron.invoke(ELECTRON_COMMANDS.EXPAND_PATHS, paths));
@@ -331,7 +331,11 @@ const Workspace = () => {
                 )}
               >
                 <img
-                  src={"file:///" + sanitizePath(item.view ?? item.path)}
+                  src={
+                    item.thumb === ""
+                      ? undefined
+                      : (item.thumb ?? "file:///" + sanitizePath(item.view ?? item.path))
+                  }
                   alt=""
                   loading="lazy"
                   decoding="async"

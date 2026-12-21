@@ -151,7 +151,7 @@ async function cropToFile(item: QueueItem): Promise<string> {
   });
 }
 
-async function runOne(item: QueueItem): Promise<void> {
+async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   patch(item.id, {
     status: "working",
     progress: 0,
@@ -185,6 +185,7 @@ async function runOne(item: QueueItem): Promise<void> {
   const tempDir = get(enginesAtom)?.tempDir;
   // AVIF and JPEG XL are made from a PNG that is first written to the temp
   // folder (the drawn-art engines can write AVIF directly).
+  const faceModel = get(faceModelAtom);
   const viaTemp = !!tempDir && (extra === "jxl" || (extra === "avif" && !engine));
   const payload = {
     imagePath: source,
@@ -193,7 +194,9 @@ async function runOne(item: QueueItem): Promise<void> {
     gpuId: gpuId.length === 0 ? null : gpuId,
     saveImageAs: extra ? (viaTemp ? "png" : extra) : get(saveImageAsAtom),
     scale: get(scaleAtom),
-    overwrite: viaTemp ? true : get(overwriteAtom),
+    overwrite: viaTemp || redo ? true : get(overwriteAtom),
+    // part of the file name, so results with and without faces do not clash
+    tag: faceModel === "off" ? "" : `_${faceModel}`,
     noImageProcessing: get(noImageProcessingAtom),
     compression: get(compressionAtom).toString(),
     customWidth: customWidth > 0 ? customWidth.toString() : null,
@@ -207,7 +210,6 @@ async function runOne(item: QueueItem): Promise<void> {
   pass = 0;
   lastValue = 0;
   buffer = "";
-  const faceModel = get(faceModelAtom);
   const baseW = Math.max(1, (item.width ?? 1000) * (item.crop?.w ?? 1));
   const baseH = Math.max(1, (item.height ?? 1000) * (item.crop?.h ?? 1));
   const factor = parseInt(get(scaleAtom)) || 4;
@@ -301,6 +303,7 @@ async function runOne(item: QueueItem): Promise<void> {
     const facesStarted = Date.now();
     const restored = await window.electron.invoke(ELECTRON_COMMANDS.FACE_RESTORE, {
       file: outcome.output,
+      tag: payload.tag,
       model: faceModel,
       strength: get(faceStrengthAtom),
       fidelity: get(faceFidelityAtom),
@@ -317,6 +320,7 @@ async function runOne(item: QueueItem): Promise<void> {
           : (Date.now() - facesStarted) / restored.faces,
       );
     }
+    if (restored?.file) outcome = { ...outcome, output: restored.file };
     if (!restored?.ok) {
       faceNote = `Upscaled, but faces were not restored: ${restored?.error ?? "unknown error"}`;
     } else if (restored.faces === 0) {
@@ -382,7 +386,7 @@ async function runOne(item: QueueItem): Promise<void> {
 }
 
 /** Upscale the given items (default: everything not finished yet). */
-export async function runQueue(ids?: string[]) {
+export async function runQueue(ids?: string[], redo = false) {
   if (get(runningAtom)) return;
   wireRunner();
   stopRequested = false;
@@ -399,7 +403,7 @@ export async function runQueue(ids?: string[]) {
     if (!item) continue;
     if (many) appStore.set(activeIdAtom, id);
     try {
-      await runOne(item);
+      await runOne(item, redo);
     } catch (error: any) {
       pending = null;
       tracker = null;
@@ -438,6 +442,7 @@ export function addPaths(paths: string[]): string[] {
         dir: p.slice(0, p.length - name.length - 1),
         status: "waiting",
         progress: 0,
+        thumb: "",
       };
     });
   if (fresh.length === 0) {
@@ -447,6 +452,7 @@ export function addPaths(paths: string[]): string[] {
   }
   appStore.set(queueAtom, (queue) => [...queue, ...fresh]);
   appStore.set(activeIdAtom, fresh[0].id);
+  makeThumbs(fresh);
   // The engine reads only PNG, JPG and WEBP (and the window cannot show TIFF),
   // so other formats get a PNG copy used for thumbnails, the viewer, crop and compare.
   for (const item of fresh) {
@@ -457,6 +463,28 @@ export function addPaths(paths: string[]): string[] {
       .catch(() => {});
   }
   return fresh.map((item) => item.id);
+}
+
+/** Strip previews, a few at a time so a folder of large photos stays light. */
+const thumbQueue: QueueItem[] = [];
+let thumbJobs = 0;
+function makeThumbs(items: QueueItem[]) {
+  thumbQueue.push(...items);
+  while (thumbJobs < 3 && thumbQueue.length > 0) {
+    const item = thumbQueue.shift()!;
+    thumbJobs++;
+    window.electron
+      .invoke(ELECTRON_COMMANDS.THUMBNAIL, item.path)
+      .catch(() => null)
+      .then((made: { src: string; width: number; height: number } | null) => {
+        patch(
+          item.id,
+          made ? { thumb: made.src, width: made.width, height: made.height } : { thumb: undefined },
+        );
+        thumbJobs--;
+        makeThumbs([]);
+      });
+  }
 }
 
 /** Add files and upscale them straight away (used by the watch folder). */

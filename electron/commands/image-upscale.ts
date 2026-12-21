@@ -56,6 +56,7 @@ const imageUpscale = async (event, payload: ImageUpscalePayload) => {
     "_ultrascale_" +
     (useCustomWidth ? `${customWidth}px_` : `${scale}x_`) +
     model +
+    (payload.tag ?? "") +
     "." +
     saveImageAs;
 

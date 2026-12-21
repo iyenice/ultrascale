@@ -27,6 +27,8 @@ export type QueueItem = {
   outWidth?: number;
   outHeight?: number;
   outSize?: number;
+  /** small preview for the strip; "" while it is being made, undefined if it failed */
+  thumb?: string;
   /** PNG copy of a BMP, AVIF or TIFF original, for display and the engine */
   view?: string;
   /** file shown in the viewer when the saved file cannot be displayed */

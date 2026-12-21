@@ -301,7 +301,20 @@ export function registerFaceRestore() {
     const started = Date.now();
     const result: any = await runJob(payload, device, deviceId);
     if (result.ok) logit(`🙂 Face restore: ${result.faces} face(s) in ${Date.now() - started} ms`);
-    else logit("🙂 Face restore failed: ", result.error);
+    else {
+      logit("🙂 Face restore failed: ", result.error);
+      // Stopped or failed: drop a half-written copy, and rename the plain
+      // upscale so it is not taken for a face-restored result later.
+      const { dir: folder, name, ext } = path.parse(payload.file);
+      fs.rmSync(`${payload.file}.faces${ext}`, { force: true });
+      if (payload.tag && name.endsWith(payload.tag)) {
+        const plain = path.join(folder, name.slice(0, -payload.tag.length) + ext);
+        try {
+          fs.renameSync(payload.file, plain);
+          result.file = plain;
+        } catch {}
+      }
+    }
     return result;
   });
 

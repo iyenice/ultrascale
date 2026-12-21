@@ -179,6 +179,7 @@ type UpscalePayload = {
   useCustomWidth: boolean;
   customWidth: string | null;
   compression: string;
+  tag?: string;
 };
 
 async function upscaleWithEngine(payload: UpscalePayload) {
@@ -200,7 +201,7 @@ async function upscaleWithEngine(payload: UpscalePayload) {
   const label = payload.useCustomWidth ? `${payload.customWidth}px` : `${wanted}x`;
   const final = path.join(
     payload.outputPath,
-    `${base}_ultrascale_${label}_${payload.engine}.${payload.saveImageAs}`,
+    `${base}_ultrascale_${label}_${payload.engine}${payload.tag ?? ""}.${payload.saveImageAs}`,
   );
   const tempDir = path.join(app.getPath("userData"), "temp");
   fs.mkdirSync(tempDir, { recursive: true });

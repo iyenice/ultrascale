@@ -113,9 +113,10 @@ function nms(found: Face[]): Face[] {
   return keep;
 }
 
+type Pixels = () => any; // a fresh sharp pipeline over the picture, RGB
+
 async function detectRegion(
-  sharp: any,
-  file: string,
+  pixels: Pixels,
   rx: number,
   ry: number,
   rw: number,
@@ -125,9 +126,8 @@ async function detectRegion(
   const s = Math.min(DET / rw, DET / rh);
   const w = Math.max(1, Math.round(rw * s));
   const h = Math.max(1, Math.round(rh * s));
-  const { data } = await sharp(file, { limitInputPixels: false })
+  const { data } = await pixels()
     .extract({ left: rx, top: ry, width: rw, height: rh })
-    .removeAlpha()
     .resize(w, h, { kernel: "lanczos3" })
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -170,13 +170,12 @@ async function detectRegion(
 }
 
 async function detect(
-  sharp: any,
-  file: string,
+  pixels: Pixels,
   W: number,
   H: number,
   detailed: boolean,
 ): Promise<Face[]> {
-  const all: Face[] = await detectRegion(sharp, file, 0, 0, W, H);
+  const all: Face[] = await detectRegion(pixels, 0, 0, W, H);
   if (detailed && Math.max(W, H) >= 1400) {
     // 2x2 overlapping tiles (~58% each) so small faces in group photos are caught.
     const tw = Math.min(W, Math.round(W * 0.58));
@@ -185,7 +184,7 @@ async function detect(
     const ys = th < H ? [0, H - th] : [0];
     for (const ty of ys) {
       for (const tx of xs) {
-        const tileFaces = await detectRegion(sharp, file, tx, ty, tw, th);
+        const tileFaces = await detectRegion(pixels, tx, ty, tw, th);
         all.push(...tileFaces);
       }
     }
@@ -294,10 +293,23 @@ async function restore(payload: Payload) {
   const H = meta.height!;
   await session("detector");
   step({ phase: "detect" });
+  // Decoding a large picture costs far more than one face on a graphics card,
+  // so it is decoded once and kept. Above ~130 megapixels it would need too
+  // much memory and each part is read from the file instead.
+  const rgb = (source: any) => source.removeAlpha().toColourspace("srgb");
+  let decoded: Buffer | null =
+    W * H * 3 <= 400_000_000
+      ? await rgb(sharp(file, { limitInputPixels: false })).raw().toBuffer()
+      : null;
+  if (decoded && decoded.length !== W * H * 3) decoded = null;
+  const pixels: Pixels = () =>
+    decoded
+      ? sharp(decoded, { raw: { width: W, height: H, channels: 3 }, limitInputPixels: false })
+      : rgb(sharp(file, { limitInputPixels: false }));
   // test hook only: simulate a graphics driver that never returns
   if (process.env.ULTRASCALE_TEST_FACE_HANG === "1" && device !== "cpu") await new Promise(() => {});
   let mark = Date.now();
-  const faces = (await detect(sharp, file, W, H, !!payload.detailed))
+  const faces = (await detect(pixels, W, H, !!payload.detailed))
     .filter((f) => f.box[2] - f.box[0] >= 24)
     .slice(0, 24);
   if (faces.length === 0) return { faces: 0 };
@@ -339,9 +351,7 @@ async function restore(payload: Payload) {
     const shrink = Math.min(1, zoom * 1.5);
     const sw = Math.max(1, Math.round(rw * shrink));
     const sh = Math.max(1, Math.round(rh * shrink));
-    let pipeline = sharp(file, { limitInputPixels: false })
-      .extract({ left, top, width: rw, height: rh })
-      .removeAlpha();
+    let pipeline = pixels().extract({ left, top, width: rw, height: rh });
     if (shrink < 1) pipeline = pipeline.resize(sw, sh, { kernel: "lanczos3" });
     const region = (await pipeline.raw().toBuffer()) as Buffer;
     const kx = sw / rw;
@@ -433,6 +443,7 @@ async function restore(payload: Payload) {
     }
     patches.push({ input: patch, raw: { width: rw, height: rh, channels: 4 }, left, top });
   }
+  decoded = null;
   if (patches.length === 0) return { faces: 0 };
 
   if (faces.length) logit(`🙂 Face ${faces.length} took ${Date.now() - mark} ms`);

@@ -56,6 +56,7 @@ const doubleUpscale = async (_event: any, payload: DoubleUpscalePayload) => {
     (useCustomWidth ? `${customWidth}px_` : `${scale}x_`) +
     "twice_" + // or a normal run would later reuse this larger result
     model +
+    (payload.tag ?? "") +
     "." +
     saveImageAs;
 
