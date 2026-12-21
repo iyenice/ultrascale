@@ -77,7 +77,12 @@ function session(id: ModelId) {
           );
         }
       }
-      const created = await ort.InferenceSession.create(file, { executionProviders: ["cpu"] });
+      const created = await ort.InferenceSession.create(file, {
+        executionProviders: ["cpu"],
+        // Otherwise the second run asks for all its memory as one block. With
+        // CodeFormer that is more than this process may get, and it crashes.
+        enableMemPattern: false,
+      });
       providerOf.set(id, "cpu");
       logit(`🙂 Loaded ${MODEL_FILES[id]} on the processor in ${Date.now() - started} ms`);
       return created;
@@ -91,6 +96,17 @@ function session(id: ModelId) {
     sessions.set(id, created);
   }
   return sessions.get(id)!;
+}
+
+/** The graphics card failed while working; the processor may still do it. */
+class CardError extends Error {}
+async function infer(id: ModelId, net: any, feeds: any) {
+  try {
+    return await net.run(feeds);
+  } catch (error: any) {
+    if (providerOf.get(id) === "dml") throw new CardError(error?.message ?? String(error));
+    throw error;
+  }
 }
 
 type Face = { box: number[]; points: number[][]; score: number };
@@ -147,7 +163,7 @@ async function detectRegion(
     }
   }
   const net = await session("detector");
-  const result = await net.run({
+  const result = await infer("detector", net, {
     [net.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, DET, DET]),
   });
   const out = result[net.outputNames[0]].data as Float32Array;
@@ -308,6 +324,9 @@ async function restore(payload: Payload) {
       : rgb(sharp(file, { limitInputPixels: false }));
   // test hook only: simulate a graphics driver that never returns
   if (process.env.ULTRASCALE_TEST_FACE_HANG === "1" && device !== "cpu") await new Promise(() => {});
+  // ... that ends the process, or that returns an error
+  if (process.env.ULTRASCALE_TEST_FACE_CRASH === "1" && device !== "cpu") process.exit(5);
+  if (process.env.ULTRASCALE_TEST_FACE_ERROR === "1" && device !== "cpu") throw new CardError("device removed");
   let mark = Date.now();
   const faces = (await detect(pixels, W, H, !!payload.detailed))
     .filter((f) => f.box[2] - f.box[0] >= 24)
@@ -381,7 +400,7 @@ async function restore(payload: Payload) {
     if (hasWeight) {
       feeds.weight = new ort.Tensor("float64", Float64Array.from([fidelity]), []);
     }
-    const result = await net.run(feeds);
+    const result = await infer(payload.model, net, feeds);
     const out = result[net.outputNames[0]].data as Float32Array;
     const restored = new Uint8Array(plane * 3);
     for (let o = 0; o < plane; o++) {
@@ -498,6 +517,6 @@ port.on("message", async (event: any) => {
       provider: PROVIDER_NAME[providerOf.get(message.payload.model) ?? "cpu"],
     });
   } catch (error: any) {
-    port.postMessage({ type: "error", message: error?.message ?? String(error) });
+    port.postMessage({ type: "error", card: error instanceof CardError, message: error?.message ?? String(error) });
   }
 });

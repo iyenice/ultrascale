@@ -466,3 +466,27 @@ test("models in the app's own folder are listed right after the start", async ()
   await app.click("Best all-round");
   await until(async () => /Extra_x4/.test(await app.text()), "the model", 2000);
 });
+
+for (const [what, hook] of [["crashes", "ULTRASCALE_TEST_FACE_CRASH"], ["returns an error", "ULTRASCALE_TEST_FACE_ERROR"]])
+  test(`face restoration moves to the processor when the graphics card ${what}`, { skip: !FACES && "needs FACE_MODELS" }, async () => {
+    fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));
+    fs.mkdirSync(app.data(), { recursive: true });
+    fs.symlinkSync(FACES, app.data("face-models"));
+    app.env[hook] = "1";
+    await app.start();
+    await app.settings({ selectedModelId: MODEL, scale: "2", faceModel: "gfpgan", faceDevice: "auto" });
+    await app.open(photo("g.jpg"));
+    await app.upscale(90000);
+    assert.deepEqual(app.outputs(), [`g_ultrascale_2x_${MODEL}_gfpgan.png`], (await app.items()).join());
+  });
+
+test("CodeFormer restores more than one face", { skip: !FACES && "needs FACE_MODELS" }, async () => {
+  fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));
+  fs.mkdirSync(app.data(), { recursive: true });
+  fs.symlinkSync(FACES, app.data("face-models"));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL, scale: "2", faceModel: "codeformer", faceDevice: "cpu" });
+  await app.open(photo("g.jpg"));
+  await app.upscale(120000);
+  assert.deepEqual(app.outputs(), [`g_ultrascale_2x_${MODEL}_codeformer.png`], (await app.items()).join());
+});

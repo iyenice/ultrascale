@@ -212,3 +212,28 @@ test("a crash leaves nothing behind that looks like a result", async () => {
   await app.start();
   await until(() => fs.readdirSync(app.photos).length === 1, "the leftover to be removed", 5000);
 });
+
+test("a frozen graphics card is given up and the processor takes over (1.4)", { skip: !process.env.FACE_MODELS && "needs FACE_MODELS" }, async () => {
+  fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));
+  fs.mkdirSync(app.data(), { recursive: true });
+  fs.symlinkSync(process.env.FACE_MODELS, app.data("face-models"));
+  Object.assign(app.env, { ULTRASCALE_TEST_FACE_HANG: "1", ULTRASCALE_TEST_STEP_LIMIT_MS: "9000" });
+  await app.start();
+  await app.settings({ selectedModelId: MODEL, scale: "2", faceModel: "gfpgan", faceDevice: "auto" });
+  await app.open(photo("g.jpg"));
+  await app.upscale(120000);
+  assert.deepEqual(app.outputs(), [`g_ultrascale_2x_${MODEL}_gfpgan.png`], (await app.items()).join());
+});
+
+test("results with and without faces do not share a name (1.1.0)", { skip: !process.env.FACE_MODELS && "needs FACE_MODELS" }, async () => {
+  fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));
+  fs.mkdirSync(app.data(), { recursive: true });
+  fs.symlinkSync(process.env.FACE_MODELS, app.data("face-models"));
+  await app.start();
+  for (const faceModel of ["off", "gfpgan"]) {
+    await app.settings({ selectedModelId: MODEL, scale: "2", faceModel, faceDevice: "cpu" });
+    await app.open(photo("g.jpg"));
+    await app.upscale(90000);
+  }
+  assert.equal(app.outputs().length, 2);
+});

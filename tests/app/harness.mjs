@@ -100,7 +100,8 @@ export async function catalogue(files) {
 }
 
 export class App {
-  constructor() {
+  /** `engine`: a real engine to use in place of the stand-in. */
+  constructor(engine) {
     this.root = fs.mkdtempSync(path.join(os.tmpdir(), "ultrascale-test-"));
     this.dir = path.join(this.root, "app");
     this.photos = path.join(this.root, "photos");
@@ -111,7 +112,7 @@ export class App {
     const bin = path.join(this.dir, "resources/bin");
     fs.rmSync(bin, { recursive: true, force: true });
     fs.mkdirSync(bin, { recursive: true });
-    fs.copyFileSync(path.join(here, "fake-engine.js"), path.join(bin, "ultrascale-bin"));
+    fs.copyFileSync(engine ?? path.join(here, "fake-engine.js"), path.join(bin, "ultrascale-bin"));
     fs.chmodSync(path.join(bin, "ultrascale-bin"), 0o755);
     this.control = path.join(this.root, "engine.json");
     this.engine({});
@@ -147,6 +148,9 @@ export class App {
         ...process.env,
         LC_ALL: "C.UTF-8",
         LANG: "C.UTF-8",
+        // software Vulkan, for the real engine on a PC without a graphics card
+        VK_DRIVER_FILES: path.join(this.dir, "vk_swiftshader_icd.json"),
+        LD_LIBRARY_PATH: this.dir,
         FAKE_ENGINE: this.control,
         FAKE_SHARP: require.resolve("sharp"),
         ...this.env,

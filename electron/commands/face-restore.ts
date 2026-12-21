@@ -103,7 +103,7 @@ type WarmState = {
 
 let worker: Electron.UtilityProcess | null = null;
 let cancels = 0; // counts Stop, which can come before the job has started
-let job: { resolve: (r: any) => void; payload: any; device: Device; deviceId: number } | null = null;
+let job: { resolve: (r: any) => void; payload: any; device: Device; deviceId: number; cancelled?: boolean } | null = null;
 let warm: WarmState = { model: null, status: "idle" };
 let sessionDevice: Device | null = null; // what the running worker was started with
 let sessionDeviceId: number | null = null;
@@ -139,6 +139,16 @@ const setWarm = (next: WarmState) => {
 };
 const effective = (device: Device): Device => (forceCpu && device !== "gpu" ? "cpu" : device);
 
+/** Tries a job once more on the processor. Returns false when that is no option. */
+function fallBack(current: NonNullable<typeof job>): boolean {
+  if (current.device !== "auto" || current.cancelled || forceCpu) return false;
+  forceCpu = true;
+  logit("🙂 Retrying face restore on the processor");
+  send(ELECTRON_COMMANDS.FACE_STEP, { phase: "retry" });
+  runJob(current.payload, "auto", -1).then(current.resolve);
+  return true;
+}
+
 function stopWatchdog() {
   if (watchdog) clearInterval(watchdog);
   watchdog = null;
@@ -161,18 +171,11 @@ function startWatchdog() {
     worker.kill();
     worker = null;
     setWarm({ model: null, status: "idle" });
-    if (current.device === "auto" && !forceCpu) {
-      // try once more on the processor
-      forceCpu = true;
-      logit("🙂 Retrying face restore on the processor");
-      send(ELECTRON_COMMANDS.FACE_STEP, { phase: "retry" });
-      runJob(current.payload, "auto", -1).then(current.resolve);
-    } else {
+    if (!fallBack(current))
       current.resolve({
         ok: false,
         error: "Face restoration stopped responding and was cancelled.",
       });
-    }
   }, 2000);
 }
 
@@ -210,7 +213,9 @@ function getWorker(device: Device, deviceId: number) {
     if (message.type === "done") {
       if (current) setWarm({ model: current.payload.model, status: "ready", provider: message.provider });
       current?.resolve({ ok: true, faces: message.faces, provider: message.provider });
-    } else current?.resolve({ ok: false, error: message.message });
+    } else if (current && !(message.card && fallBack(current))) {
+      current.resolve({ ok: false, error: message.message });
+    }
   });
   worker.on("exit", () => {
     stopWatchdog();
@@ -220,7 +225,11 @@ function getWorker(device: Device, deviceId: number) {
     setWarm({ model: null, status: "idle" });
     const current = job;
     job = null;
-    current?.resolve({ ok: false, error: "Face restoration was stopped." });
+    if (!current || fallBack(current)) return;
+    current.resolve({
+      ok: false,
+      error: current.cancelled ? "Face restoration was stopped." : "The face restoration process ended unexpectedly.",
+    });
   });
   return worker;
 }
@@ -330,6 +339,7 @@ export function registerFaceRestore() {
   ipcMain.on(ELECTRON_COMMANDS.FACE_CANCEL, () => {
     cancels++;
     stopWatchdog();
+    if (job) job.cancelled = true;
     if (job && worker) worker.kill();
   });
 
