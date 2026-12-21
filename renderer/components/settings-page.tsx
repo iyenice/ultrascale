@@ -89,7 +89,7 @@ const SettingsPage = () => {
   const version = useAppVersion();
   const [copied, setCopied] = useState(false);
   const [menu, setMenu] = useState({ supported: true, enabled: false, stale: false });
-  const [watch, setWatch] = useState({ folder: "", enabled: false });
+  const [watch, setWatch] = useState({ folder: "", enabled: false, missing: false });
   const [gpus, setGpus] = useState<GpuEntry[]>([]);
 
   useEffect(() => {
@@ -166,7 +166,7 @@ const SettingsPage = () => {
           </Row>
           <Row
             title="Notify when finished"
-            description="Show a Windows notification when an upscale completes or fails."
+            description="Show a Windows notification when the list is finished."
           >
             <Toggle checked={!quiet} onChange={(value) => setQuiet(!value)} />
           </Row>
@@ -255,7 +255,9 @@ const SettingsPage = () => {
           <Row
             title="Watch folder"
             description={
-              watch.folder
+              watch.missing
+                ? `${watch.folder} cannot be found. Connect the drive or choose another folder.`
+                : watch.folder
                 ? `${watch.folder}. New images there are upscaled automatically while UltraScale is open.`
                 : "Pick a folder. New images dropped into it are upscaled automatically while UltraScale is open."
             }

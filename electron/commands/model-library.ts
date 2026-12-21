@@ -9,11 +9,13 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
-import { getMainWindow } from "../main-window";
+import { send } from "../main-window";
 import {
   savedCustomModelsPath,
   setSavedCustomModelsPath,
 } from "../utils/config-variables";
+import { download } from "../utils/download";
+import { listModels } from "../utils/list-models";
 import { modelsPath } from "../utils/get-resource-paths";
 import logit from "../utils/logit";
 
@@ -148,36 +150,20 @@ async function refreshRemote() {
 }
 
 function sendProgress(payload: any) {
-  getMainWindow()?.webContents.send(ELECTRON_COMMANDS.LIBRARY_PROGRESS, payload);
+  send(ELECTRON_COMMANDS.LIBRARY_PROGRESS, payload);
 }
 
 async function downloadFile(file: RemoteFile, dir: string, label: string) {
-  fs.mkdirSync(dir, { recursive: true });
   const target = path.join(dir, file.name);
   const temp = `${target}.download`;
-  const res = await net.fetch(file.url, { headers: { "User-Agent": "UltraScale" } });
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}): ${file.name}`);
-  const hash = crypto.createHash("sha1");
-  hash.update(`blob ${file.size}\0`);
-  const out = fs.createWriteStream(temp);
-  let received = 0;
+  const hash = crypto.createHash("sha1").update(`blob ${file.size}\0`);
   let lastSent = 0;
-  const reader = res.body.getReader();
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.length;
-      hash.update(value);
-      if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-      if (Date.now() - lastSent > 200) {
-        lastSent = Date.now();
-        sendProgress({ label, file: file.name, received, total: file.size });
-      }
-    }
-  } finally {
-    await new Promise((r) => out.end(r));
-  }
+  const received = await download(file.url, temp, (chunk, received) => {
+    hash.update(chunk);
+    if (Date.now() - lastSent < 200) return;
+    lastSent = Date.now();
+    sendProgress({ label, file: file.name, received, total: file.size });
+  });
   if (received !== file.size || hash.digest("hex") !== file.sha) {
     fs.rmSync(temp, { force: true });
     throw new Error(`Downloaded file did not match the catalogue: ${file.name}`);
@@ -187,23 +173,10 @@ async function downloadFile(file: RemoteFile, dir: string, label: string) {
 
 const modelId = (name: string) => name.substring(0, name.lastIndexOf("."));
 
-function listLocalModels(dir: string): string[] {
-  try {
-    const ids = new Set<string>();
-    for (const f of fs.readdirSync(dir)) {
-      if (/\.(bin|param)$/i.test(f)) ids.add(modelId(f));
-    }
-    return [...ids];
-  } catch {
-    return [];
-  }
-}
-
+/** Tells the window which models can be used, also when the last one is gone. */
 function announce(dir: string) {
-  const models = listLocalModels(dir);
-  if (models.length === 0) return;
   setSavedCustomModelsPath(dir);
-  getMainWindow()?.webContents.send(ELECTRON_COMMANDS.CUSTOM_MODEL_FILES_LIST, models);
+  send(ELECTRON_COMMANDS.CUSTOM_MODEL_FILES_LIST, listModels(dir));
 }
 
 async function getState() {
@@ -266,7 +239,8 @@ async function downloadModel(id: string) {
   if (files.length < 2) throw new Error(`Model not in catalogue: ${id}`);
   // .param first so a model never shows up with weights but no definition
   files.sort((a, b) => a.size - b.size);
-  for (const f of files) await downloadFile(f, libraryDir(), id);
+  const dir = libraryDir();
+  for (const f of files) await downloadFile(f, dir, id);
   logit("📚 Model Library: installed ", id);
 }
 
@@ -300,7 +274,7 @@ export function registerModelLibrary() {
     else if (!remote && !busy)
       // the start-up check may have been skipped: fill the page in the background
       refreshRemote().then(async () =>
-        getMainWindow()?.webContents.send(ELECTRON_COMMANDS.LIBRARY_CHANGED, await getState()),
+        send(ELECTRON_COMMANDS.LIBRARY_CHANGED, await getState()),
       );
     return getState();
   });
@@ -340,7 +314,7 @@ export function registerModelLibrary() {
       const state = await withLock(async () => {
         await updateInstalled();
       });
-      getMainWindow()?.webContents.send(ELECTRON_COMMANDS.LIBRARY_CHANGED, state);
+      send(ELECTRON_COMMANDS.LIBRARY_CHANGED, state);
     }, 8000);
   });
 }

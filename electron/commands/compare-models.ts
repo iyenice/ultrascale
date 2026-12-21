@@ -6,13 +6,12 @@ import { app, ipcMain } from "electron";
 import fs from "fs";
 import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
-import { MODELS } from "../../common/models-list";
-import { getMainWindow } from "../main-window";
-import { savedCustomModelsPath } from "../utils/config-variables";
-import { getSingleImageArguments } from "../utils/get-arguments";
-import { modelsPath } from "../utils/get-resource-paths";
+import { send } from "../main-window";
+import { engineArguments } from "../utils/get-arguments";
+import { execPath } from "../utils/get-resource-paths";
+import { runProgram, stopJobs } from "../utils/jobs";
 import logit from "../utils/logit";
-import { spawnEngine } from "../utils/spawn-engine";
+import { ENGINE_FAILED, modelFolder } from "./upscale";
 
 type Payload = {
   cropBase64: string;
@@ -22,74 +21,55 @@ type Payload = {
   ttaMode: boolean;
 };
 
-let current: { kill: () => boolean } | null = null;
-let cancelled = false;
+let latest = 0; // only the newest comparison may go on
 
-const runModel = (dir: string, model: string, outFile: string, payload: Payload) =>
-  new Promise<boolean>((resolve) => {
-    const engine = spawnEngine(
-      getSingleImageArguments({
-        inputDir: dir,
-        fileNameWithExt: "crop.png",
-        outFile,
-        modelsPath:
-          model in MODELS ? modelsPath : (savedCustomModelsPath ?? modelsPath),
+async function runModel(input: string, model: string, output: string, payload: Payload) {
+  try {
+    const run = await runProgram(
+      execPath,
+      engineArguments({
+        input,
+        output,
+        modelsPath: modelFolder(model),
         model,
         scale: "4",
-        gpuId: payload.gpuId as string,
-        saveImageAs: "png",
-        customWidth: "",
-        compression: "0",
-        tileSize: payload.tileSize as number,
+        format: "png",
+        gpuId: payload.gpuId,
+        tileSize: payload.tileSize,
         ttaMode: payload.ttaMode,
       }),
-      logit,
+      { group: "compare", failOn: ENGINE_FAILED },
     );
-    current = engine;
-    let failed = false;
-    engine.process.stderr.on("data", (data) => {
-      const text = data.toString();
-      if (/\b(error|failed)\b/i.test(text) && !/^\s*[\d.,]+\s*%\s*$/m.test(text)) {
-        failed = true;
-        logit("Compare model stderr: ", text.trim());
-      }
-    });
-    engine.process.on("error", () => resolve(false));
-    engine.process.on("close", (code) =>
-      resolve(code === 0 && !failed && !cancelled && fs.existsSync(outFile)),
-    );
-  });
+    if (run.failed) logit("Compare models: ", run.text);
+    return run.code === 0 && !run.failed && !run.stopped && fs.existsSync(output);
+  } catch (error: any) {
+    logit("Compare models: ", error?.message ?? error);
+    return false;
+  }
+}
 
 export function registerCompareModels() {
   ipcMain.handle(ELECTRON_COMMANDS.COMPARE_MODELS, async (_e, payload: Payload) => {
+    const id = ++latest;
     const dir = path.join(app.getPath("userData"), "compare");
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "crop.png"),
-      Buffer.from(payload.cropBase64, "base64"),
-    );
-    cancelled = false;
+    const crop = path.join(dir, "crop.png");
+    fs.writeFileSync(crop, Buffer.from(payload.cropBase64, "base64"));
     const runId = Date.now();
     const models = payload.models.slice(0, 4);
     const results: { model: string; path: string | null }[] = [];
-    for (let i = 0; i < models.length; i++) {
-      if (cancelled) break;
-      getMainWindow()?.webContents.send(ELECTRON_COMMANDS.COMPARE_PROGRESS, {
-        index: i,
-        total: models.length,
-        model: models[i],
-      });
+    for (let i = 0; i < models.length && id === latest; i++) {
+      send(ELECTRON_COMMANDS.COMPARE_PROGRESS, { index: i, total: models.length, model: models[i] });
       const outFile = path.join(dir, `result-${runId}-${i}.png`);
-      const ok = await runModel(dir, models[i], outFile, payload);
+      const ok = await runModel(crop, models[i], outFile, payload);
       results.push({ model: models[i], path: ok ? outFile : null });
     }
-    current = null;
-    return { cancelled, results };
+    return { cancelled: id !== latest, results };
   });
 
   ipcMain.on(ELECTRON_COMMANDS.COMPARE_CANCEL, () => {
-    cancelled = true;
-    current?.kill();
+    latest++;
+    stopJobs("compare");
   });
 }

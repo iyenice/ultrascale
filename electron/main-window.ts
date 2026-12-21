@@ -1,8 +1,6 @@
 import { app, BrowserWindow, shell } from "electron";
 import { getPlatform } from "./utils/get-device-specs";
 import { join } from "path";
-import { ELECTRON_COMMANDS } from "../common/electron-commands";
-import { fetchLocalStorage } from "./utils/config-variables";
 import electronIsDev from "electron-is-dev";
 import { format } from "url";
 
@@ -44,7 +42,7 @@ const createMainWindow = () => {
   mainWindow.loadURL(url);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (/^https:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -53,10 +51,12 @@ const createMainWindow = () => {
     mainWindow.show();
   });
 
-  fetchLocalStorage();
-
-
-  mainWindow.webContents.send(ELECTRON_COMMANDS.OS, getPlatform());
+  // The window only ever shows the app itself.
+  mainWindow.webContents.on("will-navigate", (event, target) => {
+    if (target.split("#")[0] !== url) event.preventDefault();
+  });
+  // Work that is still ending must not talk to a window that is gone.
+  mainWindow.on("closed", () => (mainWindow = undefined));
 
   mainWindow.setMenuBarVisibility(false);
 };
@@ -65,4 +65,9 @@ const getMainWindow = () => {
   return mainWindow;
 };
 
-export { createMainWindow, getMainWindow };
+/** Sends to the window, if there still is one. */
+const send = (channel: string, data?: any) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data);
+};
+
+export { createMainWindow, getMainWindow, send };

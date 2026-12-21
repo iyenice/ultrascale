@@ -20,7 +20,9 @@
     "start": "tsc && electron .",
     "build": "node -e \"require('fs').rmSync('export',{recursive:true,force:true})\" && tsc && next build renderer",
     "dist:win": "npm run build && electron-builder --win --x64 --dir && node build-tools/set-exe-icon.mjs dist/win-unpacked/UltraScale.exe build-tools/ultrascale.ico",
-    "dist:linux-test": "npm run build && electron-builder --linux dir --x64"
+    "dist:linux-test": "npm run build && electron-builder --linux dir --x64",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:app": "node --test --test-concurrency=1 \"tests/app/*.test.mjs\""
   },
   "build": {
     "productName": "UltraScale",

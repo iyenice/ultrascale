@@ -5,6 +5,7 @@
 import { ELECTRON_COMMANDS } from "@common/electron-commands";
 import { appStore } from "@/atoms/store";
 import { logAtom } from "@/atoms/log-atom";
+import { UpscaleJob } from "@common/types/types";
 import { faceSpeed, learn, loadSpeedMs, makePlan, StepId, Tracker } from "./progress";
 import {
   faceDetailedAtom,
@@ -14,12 +15,12 @@ import {
   faceModelAtom,
   faceStrengthAtom,
   activeIdAtom,
-  enginesAtom,
   extraFormatAtom,
   noiseAtom,
   QueueItem,
   queueAtom,
   runningAtom,
+  stoppingAtom,
 } from "@/atoms/queue-atom";
 import {
   compressionAtom,
@@ -27,7 +28,6 @@ import {
   customWidthAtom,
   doubleUpscaleAtom,
   gpuIdAtom,
-  noImageProcessingAtom,
   overwriteAtom,
   savedOutputPathAtom,
   saveImageAsAtom,
@@ -35,17 +35,13 @@ import {
   selectedModelIdAtom,
   tileSizeAtom,
   ttaModeAtom,
+  turnOffNotificationsAtom,
   useCustomWidthAtom,
   userStatsAtom,
 } from "@/atoms/user-settings-atom";
 
-type Outcome = { ok: boolean; output?: string; note?: string; skipped?: boolean };
+type Plan = { file: string; work: string; done: boolean; error?: string };
 
-let pending: { id: string; resolve: (o: Outcome) => void; twice: boolean } | null = null;
-let skippedNext = false;
-let pass = 0;
-let lastValue = 0;
-let buffer = "";
 let tracker: Tracker | null = null;
 let faceTotal = 0;
 let faceIndex = 0;
@@ -61,34 +57,21 @@ const patch = (id: string, change: Partial<QueueItem>) =>
   appStore.set(queueAtom, (queue) =>
     queue.map((item) => (item.id === id ? { ...item, ...change } : item)),
   );
-const finish = (outcome: Outcome) => {
-  const current = pending;
-  pending = null;
-  current?.resolve(outcome);
+const invoke = (command: string, payload?: any) => window.electron.invoke(command, payload);
+
+/** Ends work on an item; `stopped` puts it back in line. */
+class Ended extends Error {
+  constructor(readonly stopped: boolean, note = "") {
+    super(note);
+  }
+}
+const goOn = () => {
+  if (stopRequested) throw new Ended(true);
 };
 
 export function wireRunner() {
   if (wired || typeof window === "undefined") return;
   wired = true;
-  // The engines print "12.34%" per tile, but the text can arrive in any
-  // chunking, with or without line breaks. Joining the chunks and taking the
-  // last complete number works for all of them.
-  const onProgress = (_: any, data: string) => {
-    if (!pending) return;
-    buffer = (buffer + String(data)).slice(-200);
-    const matches = Array.from(buffer.matchAll(/(\d{1,3}(?:[.,]\d+)?)\s*%/g));
-    if (matches.length === 0) return;
-    const last = matches[matches.length - 1];
-    buffer = buffer.slice((last.index ?? 0) + last[0].length);
-    const value = Math.min(100, parseFloat(last[1].replace(",", ".")));
-    if (!isFinite(value)) return;
-    if (pending.twice && pass === 0 && lastValue > 60 && value < 20) {
-      pass = 1;
-      lastValue = 0;
-    }
-    lastValue = Math.max(lastValue, value);
-    tracker?.report(pending.twice ? (pass * 100 + lastValue) / 200 : lastValue / 100);
-  };
   window.electron.on(ELECTRON_COMMANDS.FACE_STEP, (_: any, data: any) => {
     if (!tracker || tracker.step !== "faces") return;
     if (data.phase === "load" && data.model !== "detector") {
@@ -122,29 +105,8 @@ export function wireRunner() {
       tracker.report(0.95);
     }
   });
-  window.electron.on(ELECTRON_COMMANDS.UPSCALE_PROGRESS, onProgress);
-  window.electron.on(ELECTRON_COMMANDS.DOUBLE_UPSCALE_PROGRESS, onProgress);
-  window.electron.on(ELECTRON_COMMANDS.UPSCALE_SKIPPED, () => {
-    skippedNext = true;
-  });
-  window.electron.on(ELECTRON_COMMANDS.UPSCALE_DONE, (_, output: string) => {
-    const skipped = skippedNext;
-    skippedNext = false;
-    finish({ ok: true, output, skipped });
-  });
-  window.electron.on(ELECTRON_COMMANDS.DOUBLE_UPSCALE_DONE, (_, output: string) => {
-    skippedNext = false;
-    finish({ ok: true, output });
-  });
-  window.electron.on(ELECTRON_COMMANDS.UPSCALE_ERROR, (_, data: string) => {
-    skippedNext = false;
-    const text = String(data).trim();
-    finish({
-      ok: false,
-      note: /couldn't read the image/i.test(text)
-        ? "This file is damaged or is not an image."
-        : text.slice(0, 240),
-    });
+  window.electron.on(ELECTRON_COMMANDS.UPSCALE_PROGRESS, (_: any, fraction: number) => {
+    if (tracker?.step === "upscale") tracker.report(fraction);
   });
 }
 
@@ -157,6 +119,7 @@ async function cropToFile(item: QueueItem): Promise<string> {
   });
 }
 
+/** Makes one result, or finds the one made earlier. Throws `Ended` when it cannot. */
 async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   patch(item.id, {
     status: "working",
@@ -170,63 +133,99 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     outHeight: undefined,
     outSize: undefined,
   });
-  let source = item.path;
+  let source: string;
   try {
-    if (item.crop) {
-      source = await cropToFile(item);
-    } else {
-      source = await window.electron.invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path);
-    }
+    source = item.crop ? await cropToFile(item) : await invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path);
   } catch {
-    patch(item.id, { status: "failed", step: undefined, note: "Could not read the image." });
-    return;
+    throw new Ended(false, "Could not read the image.");
   }
+  goOn();
   const model = get(selectedModelIdAtom);
   const engine = model.startsWith("engine:") ? model.slice(7) : null;
   const extra = get(extraFormatAtom);
   const twice = !engine && get(doubleUpscaleAtom);
   const gpuId = get(gpuIdAtom);
-  const customWidth = get(customWidthAtom);
+  const customWidth = get(useCustomWidthAtom) && get(customWidthAtom) > 0 ? get(customWidthAtom) : 0;
+  const scale = get(scaleAtom);
+  const factor = parseInt(scale) || 4;
+  const compression = get(compressionAtom);
   const started = Date.now();
-  const folder = get(savedOutputPathAtom) || item.dir;
-  const tempDir = get(enginesAtom)?.tempDir;
+  const faceModel = get(faceModelAtom);
+  const face = {
+    model: faceModel,
+    strength: get(faceStrengthAtom),
+    fidelity: faceModel === "codeformer" ? get(faceFidelityAtom) : undefined,
+    detailed: get(faceDetailedAtom),
+  };
+  const known = !!item.width && !!item.height;
+  const baseW = Math.max(1, (item.width || 1000) * (item.crop?.w ?? 1));
+  const baseH = Math.max(1, (item.height || 1000) * (item.crop?.h ?? 1));
+  const outW = customWidth || baseW * factor * (twice ? factor : 1);
+  const outH = (outW * baseH) / baseW;
+  const outMP = Math.max(0.05, (outW * outH) / 1e6);
+  const passes = (twice ? 2 : 1) * (get(ttaModeAtom) ? 8 : 1);
+
   // AVIF and JPEG XL are made from a PNG that is first written to the temp
   // folder (the drawn-art engines can write AVIF directly).
-  const faceModel = get(faceModelAtom);
-  const viaTemp = !!tempDir && (extra === "jxl" || (extra === "avif" && !engine));
-  const payload = {
-    imagePath: source,
-    outputPath: viaTemp ? tempDir : folder,
-    model,
-    gpuId: gpuId.length === 0 ? null : gpuId,
-    saveImageAs: extra ? (viaTemp ? "png" : extra) : get(saveImageAsAtom),
-    scale: get(scaleAtom),
-    overwrite: viaTemp || redo ? true : get(overwriteAtom),
-    // part of the file name, so results with and without faces do not clash
-    tag: faceModel === "off" ? "" : `_${faceModel}`,
-    noImageProcessing: get(noImageProcessingAtom),
-    compression: get(compressionAtom).toString(),
-    customWidth: customWidth > 0 ? customWidth.toString() : null,
-    useCustomWidth: get(useCustomWidthAtom),
-    tileSize: get(tileSizeAtom),
-    ttaMode: get(ttaModeAtom),
-    copyMetadata: get(copyMetadataAtom),
-    metadataFrom: item.path, // the engine may be given a converted copy
-    engine,
-    noise: get(noiseAtom),
+  const viaTemp = extra === "jxl" || (extra === "avif" && !engine);
+  const format = extra ? (viaTemp ? "png" : extra) : get(saveImageAsAtom);
+  const plan = async (withFaces: boolean, again = redo || get(overwriteAtom)): Promise<Plan> => {
+    const made: Plan = await invoke(ELECTRON_COMMANDS.PLAN_RESULT, {
+      source: item.path,
+      folder: get(savedOutputPathAtom) || "",
+      label:
+        (item.crop ? "_crop" : "") +
+        "_ultrascale_" +
+        (customWidth ? `${customWidth}px_` : `${scale}x_`) +
+        (twice ? "twice_" : "") +
+        (engine ?? model) +
+        (withFaces ? `_${faceModel}` : ""),
+      ext: extra || format,
+      settings: {
+        model,
+        size: customWidth || scale,
+        twice,
+        crop: item.crop,
+        tta: get(ttaModeAtom),
+        tile: get(tileSizeAtom),
+        noise: engine ? get(noiseAtom) : undefined,
+        quality: extra || format !== "png" ? compression : undefined,
+        metadata: get(copyMetadataAtom),
+        face: withFaces ? face : undefined,
+      },
+      redo: again,
+      width: known ? Math.round(outW) : 0,
+      height: known ? Math.round(outH) : 0,
+    });
+    if (made.error) throw new Ended(false, made.error);
+    return made;
   };
-  pass = 0;
-  lastValue = 0;
-  buffer = "";
-  const baseW = Math.max(1, (item.width ?? 1000) * (item.crop?.w ?? 1));
-  const baseH = Math.max(1, (item.height ?? 1000) * (item.crop?.h ?? 1));
-  const factor = parseInt(get(scaleAtom)) || 4;
-  const outW = payload.useCustomWidth && customWidth > 0 ? customWidth : baseW * factor * (twice ? factor : 1);
-  const outMP = Math.max(0.05, (outW * (baseH / baseW) * outW) / 1e6);
-  const passes = (twice ? 2 : 1) * (get(ttaModeAtom) ? 8 : 1);
+
+  const cleared = { stage: undefined, step: undefined, detail: undefined, remaining: null };
+  const succeed = async (output: string, more: Partial<QueueItem>) => {
+    const info = await invoke(ELECTRON_COMMANDS.FILE_INFO, output).catch(() => null);
+    patch(item.id, {
+      status: "done",
+      progress: 100,
+      ...cleared,
+      output,
+      outWidth: info?.width || undefined,
+      outHeight: info?.height || undefined,
+      outSize: info?.size || undefined,
+      source: item.crop ? source : undefined,
+      ...more,
+    });
+  };
+
+  let result = await plan(faceModel !== "off");
+  if (result.done) {
+    return succeed(result.file, {
+      note: "Used existing output file (turn on Redo existing results to reprocess).",
+    });
+  }
   let faceLoad = false;
   if (faceModel !== "off") {
-    const state = await window.electron.invoke(ELECTRON_COMMANDS.FACE_GET_STATE);
+    const state = await invoke(ELECTRON_COMMANDS.FACE_GET_STATE);
     faceLoad = !(state?.status === "ready" && state?.model === faceModel);
   }
   tracker = new Tracker(
@@ -287,95 +286,82 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   };
   const ticker = setInterval(tick, 250);
   tick();
-  const upscaleStarted = Date.now();
-  let outcome = await new Promise<Outcome>((resolve) => {
-    pending = { id: item.id, resolve, twice };
-    window.electron.send(
-      engine
-        ? ELECTRON_COMMANDS.ENGINE_UPSCALE
-        : twice
-          ? ELECTRON_COMMANDS.DOUBLE_UPSCALE
-          : ELECTRON_COMMANDS.UPSCALE,
-      payload,
-    );
-  });
-  if (outcome.ok && !outcome.skipped && !stopRequested) {
+  let picture = result.work; // file the upscaled picture is in, until it gets its name
+  try {
+    if (viaTemp) picture = await invoke(ELECTRON_COMMANDS.TEMP_FILE, "png");
+    goOn();
+    const upscaleStarted = Date.now();
+    const job: UpscaleJob = {
+      imagePath: source,
+      metadataFrom: item.path,
+      copyMetadata: get(copyMetadataAtom),
+      model,
+      engine: engine as UpscaleJob["engine"],
+      twice,
+      scale,
+      customWidth: customWidth ? String(customWidth) : null,
+      format,
+      compression: String(compression),
+      gpuId: gpuId || null,
+      tileSize: get(tileSizeAtom),
+      ttaMode: get(ttaModeAtom),
+      noise: get(noiseAtom),
+    };
+    const made = await invoke(ELECTRON_COMMANDS.UPSCALE, { job, work: picture });
+    goOn();
+    if (!made.ok) throw new Ended(false, made.error || "The engine stopped with an error.");
     learn("upscaleMsPerMP", (Date.now() - upscaleStarted) / (outMP * passes));
-  }
-  let faceNote: string | undefined;
-  if (outcome.skipped) {
-    faceNote = "Used existing output file (turn on Redo existing results to reprocess).";
-  }
-  if (outcome.ok && !outcome.skipped && faceModel !== "off" && !stopRequested && outcome.output) {
-    local.begin("faces");
-    const facesStarted = Date.now();
-    const restored = await window.electron.invoke(ELECTRON_COMMANDS.FACE_RESTORE, {
-      file: outcome.output,
-      tag: payload.tag,
-      model: faceModel,
-      strength: get(faceStrengthAtom),
-      fidelity: get(faceFidelityAtom),
-      detailed: get(faceDetailedAtom),
-      compression: get(compressionAtom),
-      device: get(faceDeviceAtom),
-      deviceId: get(faceGpuIdAtom),
-    });
-    if (restored?.ok && restored.faces > 0) {
-      learn(
-        "faceMs",
-        faceDurations.length
-          ? faceDurations.reduce((a, b) => a + b, 0) / faceDurations.length
-          : (Date.now() - facesStarted) / restored.faces,
-      );
+
+    let note: string | undefined;
+    if (faceModel !== "off") {
+      local.begin("faces");
+      const facesStarted = Date.now();
+      const restored = await invoke(ELECTRON_COMMANDS.FACE_RESTORE, {
+        file: picture,
+        ...face,
+        compression,
+        device: get(faceDeviceAtom),
+        deviceId: get(faceGpuIdAtom),
+      });
+      if (restored?.ok && restored.faces > 0) {
+        learn(
+          "faceMs",
+          faceDurations.length
+            ? faceDurations.reduce((a, b) => a + b, 0) / faceDurations.length
+            : (Date.now() - facesStarted) / restored.faces,
+        );
+      } else if (restored?.ok) {
+        note = "No faces were found to restore.";
+      } else {
+        // The upscaled picture is kept, but not under the name of a restored one.
+        note = `Upscaled, but faces were not restored: ${restored?.error ?? "unknown error"}`;
+        if (viaTemp) goOn();
+        const plain = await plan(false, true);
+        await invoke(ELECTRON_COMMANDS.DISCARD_RESULT, plain.work);
+        result = { ...plain, work: result.work };
+      }
     }
-    if (restored?.file) outcome = { ...outcome, output: restored.file };
-    if (!restored?.ok) {
-      faceNote = `Upscaled, but faces were not restored: ${restored?.error ?? "unknown error"}`;
-    } else if (restored.faces === 0) {
-      faceNote = "No faces were found to restore.";
+
+    let preview: string | undefined;
+    if (viaTemp) {
+      goOn();
+      local.begin("save");
+      const saveStarted = Date.now();
+      const saved = await invoke(ELECTRON_COMMANDS.CONVERT_OUTPUT, {
+        input: picture,
+        work: result.work,
+        format: extra,
+        compression,
+      });
+      goOn();
+      if (!saved.ok) throw new Ended(false, saved.error || "Could not convert the result.");
+      learn("saveMsPerMP", (Date.now() - saveStarted) / (outMP * 4));
+      if (extra === "jxl") preview = picture;
     }
-  }
-  let preview: string | undefined;
-  if (outcome.ok && !outcome.skipped && viaTemp && !stopRequested) {
-    local.begin("save");
-    const saveStarted = Date.now();
-    const converted = await window.electron.invoke(ELECTRON_COMMANDS.CONVERT_OUTPUT, {
-      input: outcome.output,
-      outputDir: folder,
-      format: extra,
-      compression: get(compressionAtom),
-    });
-    learn("saveMsPerMP", (Date.now() - saveStarted) / (outMP * 4));
-    if (converted?.path) {
-      preview = extra === "jxl" ? outcome.output : undefined;
-      outcome = { ok: true, output: converted.path };
-    } else {
-      outcome = { ok: false, note: converted?.error || "Could not convert the result." };
-    }
-  }
-  clearInterval(ticker);
-  if (tracker === local) tracker = null;
-  const cleared = { stage: undefined, step: undefined, detail: undefined, remaining: null };
-  if (stopRequested) {
-    patch(item.id, { status: "waiting", progress: 0, ...cleared });
-    return;
-  }
-  if (outcome.ok) {
-    const info = outcome.output
-      ? await window.electron.invoke(ELECTRON_COMMANDS.FILE_INFO, outcome.output).catch(() => null)
-      : null;
-    patch(item.id, {
-      status: "done",
-      progress: 100,
-      ...cleared,
-      note: faceNote,
-      output: outcome.output,
-      outWidth: info?.width || undefined,
-      outHeight: info?.height || undefined,
-      outSize: info?.size || undefined,
-      preview,
-      source: item.crop ? source : undefined,
-    });
+    const named = await invoke(ELECTRON_COMMANDS.FINISH_RESULT, result);
+    if (!named.ok) throw new Ended(false, named.error);
+    goOn();
+    await succeed(result.file, { note, preview });
     const took = Date.now() - started;
     appStore.set(userStatsAtom, (prev) => ({
       ...prev,
@@ -384,12 +370,15 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       lastUsedAt: started,
       lastUpscaleDuration: took,
       averageUpscaleTime:
-        (prev.averageUpscaleTime * prev.totalUpscales + took) /
-        (prev.totalUpscales + 1),
+        (prev.averageUpscaleTime * prev.totalUpscales + took) / (prev.totalUpscales + 1),
     }));
-  } else {
-    patch(item.id, { ...cleared, status: "failed", note: outcome.note || "The engine stopped with an error." });
-    appStore.set(logAtom, (log: string[]) => [...log, `Failed: ${item.name}: ${outcome.note ?? ""}`]);
+  } catch (error) {
+    await invoke(ELECTRON_COMMANDS.DISCARD_RESULT, result.work);
+    if (viaTemp && picture !== result.work) await invoke(ELECTRON_COMMANDS.DISCARD_RESULT, picture);
+    throw error;
+  } finally {
+    clearInterval(ticker);
+    if (tracker === local) tracker = null;
   }
 }
 
@@ -405,6 +394,8 @@ export async function runQueue(ids?: string[], redo = false) {
       .filter((item) => item.status !== "done")
       .map((item) => item.id);
   const many = wanted.length > 1;
+  let done = 0;
+  let failed = 0;
   for (const id of wanted) {
     if (stopRequested) break;
     const item = get(queueAtom).find((entry) => entry.id === id);
@@ -412,28 +403,44 @@ export async function runQueue(ids?: string[], redo = false) {
     if (many) appStore.set(activeIdAtom, id);
     try {
       await runOne(item, redo);
+      done++;
     } catch (error: any) {
-      pending = null;
       tracker = null;
+      const stopped = error instanceof Ended && error.stopped;
+      const note = String(error?.message ?? error).slice(0, 240);
       patch(id, {
-        status: "failed",
+        status: stopped ? "waiting" : "failed",
         progress: 0,
         stage: undefined,
         step: undefined,
         detail: undefined,
         remaining: null,
-        note: String(error?.message ?? error).slice(0, 240),
+        note: stopped ? undefined : note,
       });
+      if (stopped) break;
+      failed++;
+      appStore.set(logAtom, (log: string[]) => [...log.slice(-499), `Failed: ${item.name}: ${note}`]);
     }
   }
   appStore.set(runningAtom, false);
+  appStore.set(stoppingAtom, false);
+  if (!stopRequested && done + failed > 0 && !get(turnOffNotificationsAtom)) {
+    const count = (n: number) => `${n} image${n === 1 ? "" : "s"}`;
+    window.electron.send(
+      ELECTRON_COMMANDS.NOTIFY,
+      failed === 0 ? `${count(done)} upscaled.` : `${count(done)} upscaled, ${count(failed)} failed.`,
+    );
+  }
+  // photos from the watch folder that came in meanwhile; Stop means stop
+  if (stopRequested) autoIds.length = 0;
+  else drainAuto();
 }
 
 export function stopQueue() {
   stopRequested = true;
+  appStore.set(stoppingAtom, true);
   window.electron.send(ELECTRON_COMMANDS.FACE_CANCEL, null);
   window.electron.send(ELECTRON_COMMANDS.STOP, null);
-  finish({ ok: false });
 }
 
 export function addPaths(paths: string[]): string[] {
@@ -447,7 +454,6 @@ export function addPaths(paths: string[]): string[] {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         path: p,
         name,
-        dir: p.slice(0, p.length - name.length - 1),
         status: "waiting",
         progress: 0,
         thumb: "",
@@ -505,7 +511,7 @@ export function addAndRun(paths: string[]) {
 }
 function drainAuto() {
   if (get(runningAtom) || autoIds.length === 0) return;
-  runQueue(autoIds.splice(0)).then(drainAuto);
+  runQueue(autoIds.splice(0));
 }
 
 export function removeItem(id: string) {

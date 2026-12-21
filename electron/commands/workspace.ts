@@ -63,7 +63,9 @@ export function registerWorkspace() {
   ipcMain.handle(
     ELECTRON_COMMANDS.SAVE_TEMP_IMAGE,
     async (_e, payload: { base64: string; name: string }) => {
-      const dir = path.join(app.getPath("userData"), "temp");
+      // Not the temp folder: results are saved beside the picture, and the
+      // temp folder is emptied at every start.
+      const dir = path.join(app.getPath("userData"), "pasted");
       fs.mkdirSync(dir, { recursive: true });
       const safe = payload.name.replace(/[^\w.\- ]+/g, "_").slice(-120);
       const file = path.join(dir, safe);

@@ -1,49 +1,26 @@
 import "./portable";
 import prepareNext from "electron-next";
 import log from "electron-log";
-import { app, ipcMain, protocol } from "electron";
+import { app, ipcMain, Notification, protocol } from "electron";
 import fs from "fs";
 import { exiftool } from "exiftool-vendored";
 import { ELECTRON_COMMANDS } from "../common/electron-commands";
 import { getBasicGpuInfo, getDetectedGpus } from "./utils/gpus";
 import logit from "./utils/logit";
-import openFolder from "./commands/open-folder";
-import stop from "./commands/stop";
 import selectFolder from "./commands/select-folder";
-import selectFile from "./commands/select-file";
 import getModelsList from "./commands/get-models-list";
 import customModelsSelect from "./commands/custom-models-select";
-import imageUpscale from "./commands/image-upscale";
 import { createMainWindow, getMainWindow } from "./main-window";
 import { execPath, modelsPath } from "./utils/get-resource-paths";
-import batchUpscale from "./commands/batch-upscale";
+import { registerUpscale } from "./commands/upscale";
 import { registerModelLibrary } from "./commands/model-library";
 import { registerCompareModels } from "./commands/compare-models";
 import { registerWorkspace } from "./commands/workspace";
 import { registerFaceRestore } from "./commands/face-restore";
 import { registerEngines } from "./commands/engines";
-import { imageArgs, registerIntegration } from "./commands/integration";
-import doubleUpscale from "./commands/double-upscale";
-import { FEATURE_FLAGS } from "../common/feature-flags";
-import settings from "electron-settings";
-import pasteImage from "./commands/paste-image";
+import { imageArgs, openPaths, registerIntegration } from "./commands/integration";
+import { stopJobs } from "./utils/jobs";
 import path from "path";
-
-// An unexpected error must fail the image, never leave the queue waiting.
-const guarded =
-  <T>(run: (event: any, payload: T) => Promise<unknown>) =>
-  async (event: any, payload: T) => {
-    try {
-      await run(event, payload);
-    } catch (error: any) {
-      logit("❌ Upscale could not start: ", error?.stack ?? String(error));
-      getMainWindow()?.setProgressBar(-1);
-      getMainWindow()?.webContents.send(
-        ELECTRON_COMMANDS.UPSCALE_ERROR,
-        `Could not start: ${error?.message ?? error}`,
-      );
-    }
-  };
 
 // INITIALIZATION
 log.initialize({ preload: true });
@@ -55,16 +32,15 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
+    openPaths(imageArgs(argv));
     const window = getMainWindow();
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
-    const paths = imageArgs(argv);
-    if (paths.length) window.webContents.send(ELECTRON_COMMANDS.OPEN_PATHS, paths);
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
   });
 }
 
 app.on("before-quit", () => {
+  stopJobs();
   exiftool.end().catch(() => {});
 });
 
@@ -97,26 +73,9 @@ app.on("ready", async () => {
 
   createMainWindow();
 
-  log.info(
-    "🆙 UltraScale version:",
-    app.getVersion(),
-    FEATURE_FLAGS.APP_STORE_BUILD ? "MAC-APP-STORE" : "FOSS",
-  );
+  log.info("🆙 UltraScale version:", app.getVersion());
   log.info("🚀 ENGINE PATH: ", execPath);
   log.info("🚀 MODELS PATH: ", modelsPath);
-
-  let closeAccess;
-  const folderBookmarks = await settings.get("folder-bookmarks");
-  if (FEATURE_FLAGS.APP_STORE_BUILD && folderBookmarks) {
-    logit("🚨 Folder Bookmarks: ", folderBookmarks);
-    try {
-      closeAccess = app.startAccessingSecurityScopedResource(
-        folderBookmarks as string,
-      );
-    } catch (error) {
-      logit("📁 Folder Bookmarks Error: ", error);
-    }
-  }
 });
 
 // Quit the app once all windows are closed
@@ -128,19 +87,7 @@ app.on("window-all-closed", () => {
 // as the mouse moves); the app draws its own slim scrollbars.
 app.commandLine.appendSwitch("disable-features", "FluentOverlayScrollbar,OverlayScrollbar");
 
-// ! ENABLE THIS FOR MACOS APP STORE BUILD
-if (FEATURE_FLAGS.APP_STORE_BUILD) {
-  logit("🚀 APP STORE BUILD ENABLED");
-  app.commandLine.appendSwitch("in-process-gpu");
-}
-
-ipcMain.on(ELECTRON_COMMANDS.STOP, stop);
-
-ipcMain.on(ELECTRON_COMMANDS.OPEN_FOLDER, openFolder);
-
 ipcMain.handle(ELECTRON_COMMANDS.SELECT_FOLDER, selectFolder);
-
-ipcMain.handle(ELECTRON_COMMANDS.SELECT_FILE, selectFile);
 
 ipcMain.on(ELECTRON_COMMANDS.GET_MODELS_LIST, getModelsList);
 
@@ -149,14 +96,13 @@ ipcMain.handle(
   customModelsSelect,
 );
 
-ipcMain.on(ELECTRON_COMMANDS.UPSCALE, guarded(imageUpscale));
+ipcMain.on(ELECTRON_COMMANDS.NOTIFY, (_event, body: string) => {
+  // the start folder can be anywhere, e.g. when opened from Explorer
+  const icon = path.join(path.dirname(process.execPath), "resources", "128x128.png");
+  new Notification({ title: "UltraScale", body, icon }).show();
+});
 
-ipcMain.on(ELECTRON_COMMANDS.FOLDER_UPSCALE, guarded(batchUpscale));
-
-ipcMain.on(ELECTRON_COMMANDS.DOUBLE_UPSCALE, guarded(doubleUpscale));
-
-ipcMain.on(ELECTRON_COMMANDS.PASTE_IMAGE, pasteImage);
-
+if (gotLock) registerUpscale();
 registerModelLibrary();
 registerCompareModels();
 registerWorkspace();
@@ -177,11 +123,4 @@ ipcMain.handle("get-gpu-info", async () => {
 
 ipcMain.handle(ELECTRON_COMMANDS.GET_GPUS, () => getDetectedGpus());
 
-ipcMain.handle("get-app-version", () => {
-  return `${app.getVersion()} ${
-    FEATURE_FLAGS.APP_STORE_BUILD ? "MAC-APP-STORE" : "FOSS"
-  }`;
-});
-
-if (!FEATURE_FLAGS.APP_STORE_BUILD) {
-}
+ipcMain.handle("get-app-version", () => app.getVersion());

@@ -24,15 +24,12 @@ const Home = () => {
   useEffect(() => {
     const offs = [
       window.electron.on(ELECTRON_COMMANDS.LOG, (_, data: string) => logit(data)),
-      window.electron.on(ELECTRON_COMMANDS.UPSCALE_WARNING, (_, data: string) =>
-        toast({ title: "Heads up", description: data }),
-      ),
       window.electron.on(ELECTRON_COMMANDS.METADATA_ERROR, (_, data: string) =>
         toast({ title: "Photo metadata was not copied", description: String(data) }),
       ),
       window.electron.on(
         ELECTRON_COMMANDS.CUSTOM_MODEL_FILES_LIST,
-        (_, data: string[]) => setModelIds(data),
+        (_, data: string[]) => setModelIds(data ?? []),
       ),
     ];
     setIsLoading(false);

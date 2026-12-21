@@ -14,6 +14,7 @@ import {
   targetWidthAtom,
   queueAtom,
   runningAtom,
+  stoppingAtom,
   SizeMode,
   sizeModeAtom,
 } from "@/atoms/queue-atom";
@@ -39,6 +40,7 @@ const ControlPanel = () => {
   const queue = useAtomValue(queueAtom);
   const activeId = useAtomValue(activeIdAtom);
   const running = useAtomValue(runningAtom);
+  const stopping = useAtomValue(stoppingAtom);
   const [model, setModel] = useAtom(selectedModelIdAtom);
   const [scale, setScale] = useAtom(scaleAtom);
   const [twice, setTwice] = useAtom(doubleUpscaleAtom);
@@ -75,7 +77,7 @@ const ControlPanel = () => {
   // Size readout for the selected image.
   const baseW = active?.width ? Math.round(active.width * (active.crop?.w ?? 1)) : 0;
   const baseH = active?.height ? Math.round(active.height * (active.crop?.h ?? 1)) : 0;
-  const factor = parseInt(scale) * (twice ? parseInt(scale) : 1);
+  const factor = parseInt(scale) * (twice && !isEngine ? parseInt(scale) : 1);
   const outW = sizeMode === "scale" ? baseW * factor : effectiveWidth;
   const outH =
     sizeMode === "scale" ? baseH * factor : baseW ? Math.round((baseH * effectiveWidth) / baseW) : 0;
@@ -227,25 +229,17 @@ const ControlPanel = () => {
             ]}
           />
           {sizeMode === "scale" && (
-            <>
-              <div className="grid grid-cols-3 gap-1.5">
-                {["2", "3", "4"].map((value) => (
-                  <button
-                    key={value}
-                    className={segment(scale === value)}
-                    onClick={() => setScale(value)}
-                  >
-                    {value}×
-                  </button>
-                ))}
-              </div>
-              {!isEngine && (
-                <label className="flex cursor-pointer items-center justify-between gap-2 py-1 text-sm">
-                  <span className="text-base-content/60">Run the model twice</span>
-                  <Toggle checked={twice} onChange={setTwice} />
-                </label>
-              )}
-            </>
+            <div className="grid grid-cols-3 gap-1.5">
+              {["2", "3", "4"].map((value) => (
+                <button
+                  key={value}
+                  className={segment(scale === value)}
+                  onClick={() => setScale(value)}
+                >
+                  {value}×
+                </button>
+              ))}
+            </div>
           )}
           {sizeMode === "width" && (
             <label className="flex items-center justify-between gap-3 text-sm text-base-content/60">
@@ -284,6 +278,12 @@ const ControlPanel = () => {
                 />
               </label>
             </div>
+          )}
+          {!isEngine && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 py-1 text-sm">
+              <span className="text-base-content/60">Run the model twice</span>
+              <Toggle checked={twice} onChange={setTwice} />
+            </label>
           )}
           <p className="text-xs tabular-nums text-base-content/55">
             {baseW
@@ -378,9 +378,10 @@ const ControlPanel = () => {
         {running ? (
           <button
             className="h-14 rounded-xl border border-neutral/70 font-display text-base font-bold text-base-content hover:border-base-content/30"
+            disabled={stopping}
             onClick={stopQueue}
           >
-            Stop
+            {stopping ? "Stopping…" : "Stop"}
           </button>
         ) : (
           <button

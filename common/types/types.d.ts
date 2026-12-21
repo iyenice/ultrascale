@@ -1,61 +1,24 @@
-import { ImageFormat } from "@electron/types/types";
-
-export type ImageUpscalePayload = {
-  /** face model in the file name, e.g. "_gfpgan" */
-  tag?: string;
-  /** original photo, when imagePath is a converted copy */
-  metadataFrom?: string;
+/** One picture to upscale. */
+export type UpscaleJob = {
+  /** the photo, or a converted copy the engine can read */
   imagePath: string;
-  outputPath: string;
-  scale: string;
-  model: string;
-  gpuId: string;
-  saveImageAs: ImageFormat;
-  overwrite: boolean;
-  compression: string;
-  noImageProcessing: boolean;
-  customWidth: string;
-  useCustomWidth: boolean;
-  tileSize: number;
-  ttaMode: boolean;
+  /** original photo to copy camera data from */
+  metadataFrom: string;
   copyMetadata: boolean;
-};
-
-export type DoubleUpscalePayload = {
-  /** face model in the file name, e.g. "_gfpgan" */
-  tag?: string;
-  /** original photo, when imagePath is a converted copy */
-  metadataFrom?: string;
   model: string;
-  /**
-   * The path to the image to upscale.
-   */
-  imagePath: string;
-  outputPath: string;
+  /** add-on engine, null for the built-in one */
+  engine: "realcugan" | "waifu2x" | null;
+  /** run the model a second time on its own result */
+  twice: boolean;
   scale: string;
-  gpuId: string;
-  saveImageAs: ImageFormat;
+  /** result width in pixels instead of a scale */
+  customWidth: string | null;
+  /** file format the engine writes */
+  format: string;
   compression: string;
-  noImageProcessing: boolean;
-  customWidth: string;
-  useCustomWidth: boolean;
-  tileSize: number;
+  gpuId: string | null;
+  tileSize: number | null;
   ttaMode: boolean;
-  copyMetadata: boolean;
-};
-
-export type BatchUpscalePayload = {
-  batchFolderPath: string;
-  outputPath: string;
-  model: string;
-  gpuId: string;
-  saveImageAs: ImageFormat;
-  scale: string;
-  compression: string;
-  noImageProcessing: boolean;
-  customWidth: string;
-  useCustomWidth: boolean;
-  tileSize: number;
-  ttaMode: boolean;
-  copyMetadata: boolean;
+  /** clean-up strength of the add-on engines */
+  noise: number;
 };

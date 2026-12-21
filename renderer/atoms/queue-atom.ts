@@ -8,7 +8,6 @@ export type QueueItem = {
   id: string;
   path: string;
   name: string;
-  dir: string;
   width?: number;
   height?: number;
   status: "waiting" | "working" | "done" | "failed";
@@ -41,6 +40,8 @@ export type QueueItem = {
 export const queueAtom = atom<QueueItem[]>([]);
 export const activeIdAtom = atom<string>("");
 export const runningAtom = atom(false);
+/** Stop was pressed and the current step is still ending. */
+export const stoppingAtom = atom(false);
 
 export type SizeMode = "scale" | "width" | "print";
 export const sizeModeAtom = stored<SizeMode>("sizeMode", "scale");

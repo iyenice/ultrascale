@@ -233,6 +233,9 @@ const ModelsPage = () => {
               </PrimaryButton>
             )}
           </div>
+          {state?.error && library.length > 0 && (
+            <p className="rounded-2xl border border-error/50 bg-base-100 p-4 text-sm">{state.error}</p>
+          )}
           {state?.error && library.length === 0 && (
             <p className="rounded-2xl border border-neutral/60 bg-base-100 p-5 text-sm text-base-content/70">
               Could not load the list. Check the internet connection and press
@@ -278,7 +281,10 @@ const ModelsPage = () => {
                     <GhostButton
                       aria-label={`Remove ${m.id}`}
                       disabled={!!working}
-                      onClick={() => run(ELECTRON_COMMANDS.LIBRARY_REMOVE, m.id, m.id)}
+                      onClick={() => {
+                        if (selected === m.id) setSelected("ultrascale-standard-4x");
+                        run(ELECTRON_COMMANDS.LIBRARY_REMOVE, m.id, m.id);
+                      }}
                     >
                       <Trash2 className="h-4 w-4" />
                     </GhostButton>

@@ -11,12 +11,13 @@
  * first use into data/face-models and run with ONNX Runtime (DirectML on
  * Windows when available, otherwise CPU).
  */
-import { app, ipcMain, net, utilityProcess } from "electron";
+import { app, ipcMain, utilityProcess } from "electron";
 import fs from "fs";
 import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 import { getDetectedGpus } from "../utils/gpus";
-import { getMainWindow } from "../main-window";
+import { send } from "../main-window";
+import { download } from "../utils/download";
 import logit from "../utils/logit";
 
 const BASE =
@@ -59,36 +60,20 @@ const crcUpdate = (crc: number, chunk: Uint8Array) => {
 
 let installing: Promise<void> | null = null;
 
-const progress = (payload: any) =>
-  getMainWindow()?.webContents.send(ELECTRON_COMMANDS.FACE_PROGRESS, payload);
+const progress = (payload: any) => send(ELECTRON_COMMANDS.FACE_PROGRESS, payload);
 
 async function downloadModel(id: ModelId, done: number, total: number) {
   const def = MODELS[id];
-  fs.mkdirSync(dir(), { recursive: true });
   const target = modelPath(id);
   const temp = `${target}.download`;
-  const res = await net.fetch(`${BASE}/${def.file}`);
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}): ${def.file}`);
-  const out = fs.createWriteStream(temp);
-  const reader = res.body.getReader();
-  let received = 0;
   let crc = 0;
   let lastSent = 0;
-  try {
-    while (true) {
-      const { done: end, value } = await reader.read();
-      if (end) break;
-      received += value.length;
-      crc = crcUpdate(crc, value);
-      if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-      if (Date.now() - lastSent > 250) {
-        lastSent = Date.now();
-        progress({ received: done + received, total });
-      }
-    }
-  } finally {
-    await new Promise((r) => out.end(r));
-  }
+  const received = await download(`${BASE}/${def.file}`, temp, (chunk, received) => {
+    crc = crcUpdate(crc, chunk);
+    if (Date.now() - lastSent < 250) return;
+    lastSent = Date.now();
+    progress({ received: done + received, total });
+  });
   if (received !== def.size || crc.toString(16).padStart(8, "0") !== def.crc) {
     fs.rmSync(temp, { force: true });
     throw new Error(`${def.file} did not match its published checksum.`);
@@ -117,6 +102,7 @@ type WarmState = {
 };
 
 let worker: Electron.UtilityProcess | null = null;
+let cancels = 0; // counts Stop, which can come before the job has started
 let job: { resolve: (r: any) => void; payload: any; device: Device; deviceId: number } | null = null;
 let warm: WarmState = { model: null, status: "idle" };
 let sessionDevice: Device | null = null; // what the running worker was started with
@@ -147,7 +133,6 @@ const STEP_LIMIT_MS: Record<string, number> = {
   save: 180_000,
 };
 
-const send = (channel: string, data: any) => getMainWindow()?.webContents.send(channel, data);
 const setWarm = (next: WarmState) => {
   warm = next;
   send(ELECTRON_COMMANDS.FACE_STATE, warm);
@@ -297,23 +282,15 @@ export function registerFaceRestore() {
     }
     if (job) return { ok: false, error: "Face restoration is already running." };
     const device: Device = payload.device ?? "auto";
+    const before = cancels;
     const deviceId = await resolveDeviceId(payload.deviceId);
+    if (cancels !== before) return { ok: false, error: "Face restoration was stopped." };
     const started = Date.now();
     const result: any = await runJob(payload, device, deviceId);
     if (result.ok) logit(`🙂 Face restore: ${result.faces} face(s) in ${Date.now() - started} ms`);
     else {
       logit("🙂 Face restore failed: ", result.error);
-      // Stopped or failed: drop a half-written copy, and rename the plain
-      // upscale so it is not taken for a face-restored result later.
-      const { dir: folder, name, ext } = path.parse(payload.file);
-      fs.rmSync(`${payload.file}.faces${ext}`, { force: true });
-      if (payload.tag && name.endsWith(payload.tag)) {
-        const plain = path.join(folder, name.slice(0, -payload.tag.length) + ext);
-        try {
-          fs.renameSync(payload.file, plain);
-          result.file = plain;
-        } catch {}
-      }
+      fs.rmSync(`${payload.file}.faces${path.extname(payload.file)}`, { force: true });
     }
     return result;
   });
@@ -351,6 +328,7 @@ export function registerFaceRestore() {
   ipcMain.handle(ELECTRON_COMMANDS.FACE_GET_STATE, () => ({ ...warm, forceCpu }));
 
   ipcMain.on(ELECTRON_COMMANDS.FACE_CANCEL, () => {
+    cancels++;
     stopWatchdog();
     if (job && worker) worker.kill();
   });

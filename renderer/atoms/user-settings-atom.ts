@@ -47,11 +47,6 @@ export const dontShowCloudModalAtom = stored<boolean>(
   false,
 );
 
-export const noImageProcessingAtom = stored<boolean>(
-  "noImageProcessing",
-  false,
-);
-
 export const compressionAtom = stored<number>("compression", 0);
 
 export const overwriteAtom = stored("overwrite", false);

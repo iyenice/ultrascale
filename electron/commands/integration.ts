@@ -8,7 +8,7 @@ import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
-import { getMainWindow } from "../main-window";
+import { getMainWindow, send } from "../main-window";
 import logit from "../utils/logit";
 
 const IMAGE = /\.(png|jpe?g|jfif|webp|avif|heic|heif|hif|bmp|tiff?)$/i;
@@ -24,6 +24,15 @@ export const imageArgs = (argv: string[]) =>
       return false;
     }
   });
+
+// Explorer starts the program once per selected photo, and most of them arrive
+// before the window can take them, so they are kept until it asks.
+let waiting: string[] | null = null;
+export function openPaths(paths: string[]) {
+  if (paths.length === 0) return;
+  if (waiting) waiting.push(...paths);
+  else send(ELECTRON_COMMANDS.OPEN_PATHS, paths);
+}
 
 const reg = (args: string[]) =>
   new Promise<{ ok: boolean; out: string }>((resolve) =>
@@ -71,6 +80,10 @@ const watchState = async () => ({
   folder: ((await settings.get("watch-folder")) as string) || "",
   enabled: (await settings.get("watch-enabled")) === true,
 });
+const watchReport = async () => {
+  const state = await watchState();
+  return { ...state, missing: !!state.folder && !fs.existsSync(state.folder) };
+};
 
 function announceWhenStable(file: string) {
   // Wait until the file stops growing, so half-copied images are not picked up.
@@ -85,7 +98,7 @@ function announceWhenStable(file: string) {
     }
     if (size > 0 && size === lastSize) {
       seen.delete(file);
-      getMainWindow()?.webContents.send(ELECTRON_COMMANDS.WATCH_FILE, file);
+      send(ELECTRON_COMMANDS.WATCH_FILE, file);
       logit("👀 Watch folder: ", file);
       return;
     }
@@ -109,34 +122,46 @@ async function applyWatch() {
       if (seen.has(file)) return;
       announceWhenStable(file);
     });
+    // Windows reports a deleted folder or an unplugged drive this way; without
+    // a listener it would end the whole app.
+    watcher.on("error", (error) => {
+      logit("👀 The watch folder is no longer available: ", String(error));
+      watcher?.close();
+      watcher = null;
+    });
   } catch (error) {
     logit("👀 Could not watch the folder: ", String(error));
   }
 }
 
 export function registerIntegration() {
-  ipcMain.handle(ELECTRON_COMMANDS.LAUNCH_PATHS, () => imageArgs(process.argv));
+  waiting = imageArgs(process.argv);
+  ipcMain.handle(ELECTRON_COMMANDS.LAUNCH_PATHS, () => {
+    const paths = waiting ?? [];
+    waiting = null;
+    return paths;
+  });
   ipcMain.handle(ELECTRON_COMMANDS.CONTEXT_MENU_GET, () => contextMenuState());
   ipcMain.handle(ELECTRON_COMMANDS.CONTEXT_MENU_SET, (_e, enabled: boolean) =>
     setContextMenu(!!enabled),
   );
 
-  ipcMain.handle(ELECTRON_COMMANDS.WATCH_GET, () => watchState());
+  ipcMain.handle(ELECTRON_COMMANDS.WATCH_GET, () => watchReport());
   ipcMain.handle(ELECTRON_COMMANDS.WATCH_PICK, async () => {
     const win = getMainWindow();
-    if (!win) return watchState();
+    if (!win) return watchReport();
     const result = await dialog.showOpenDialog(win, {
       title: "Choose a folder to watch",
       properties: ["openDirectory"],
     });
     if (!result.canceled) await settings.set("watch-folder", result.filePaths[0]);
     await applyWatch();
-    return watchState();
+    return watchReport();
   });
   ipcMain.handle(ELECTRON_COMMANDS.WATCH_SET, async (_e, enabled: boolean) => {
     await settings.set("watch-enabled", !!enabled);
     await applyWatch();
-    return watchState();
+    return watchReport();
   });
   app.whenReady().then(() => setTimeout(applyWatch, 3000));
   app.on("before-quit", () => {

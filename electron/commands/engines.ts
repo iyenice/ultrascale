@@ -5,18 +5,16 @@
  */
 import { app, ipcMain, net } from "electron";
 import AdmZip from "adm-zip";
-import { spawn } from "child_process";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
-import { getMainWindow } from "../main-window";
-import {
-  removeChildProcess,
-  setChildProcesses,
-  setStopped,
-  stopped,
-} from "../utils/config-variables";
+import { UpscaleJob } from "../../common/types/types";
+import { send } from "../main-window";
+import { download } from "../utils/download";
+import { runProgram } from "../utils/jobs";
 import logit from "../utils/logit";
+import { percentReader } from "../utils/percent";
 
 type EngineId = "realcugan" | "waifu2x" | "jxl";
 type EngineDef = {
@@ -96,8 +94,7 @@ const getState = () => ({
   }),
 });
 
-const progress = (payload: any) =>
-  getMainWindow()?.webContents.send(ELECTRON_COMMANDS.ENGINES_PROGRESS, payload);
+const progress = (payload: any) => send(ELECTRON_COMMANDS.ENGINES_PROGRESS, payload);
 
 async function install(id: EngineId) {
   const def = ENGINES[id];
@@ -117,40 +114,22 @@ async function install(id: EngineId) {
   if (!asset) throw new Error("This release has no Windows download.");
   if (!/\.zip$/i.test(asset.name)) throw new Error("Unexpected download type.");
 
-  fs.mkdirSync(root(), { recursive: true });
   const zipFile = path.join(root(), `${id}.zip`);
-  const download = await net.fetch(asset.browser_download_url, {
-    headers: { "User-Agent": "UltraScale" },
-  });
-  if (!download.ok || !download.body) throw new Error(`Download failed (${download.status})`);
-  const out = fs.createWriteStream(zipFile);
-  const reader = download.body.getReader();
-  let received = 0;
   let sent = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.length;
-      if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-      if (Date.now() - sent > 200) {
-        sent = Date.now();
-        progress({ id, received, total: asset.size });
-      }
-    }
-  } finally {
-    await new Promise((r) => out.end(r));
-  }
-  if (asset.size && received !== asset.size) {
-    fs.rmSync(zipFile, { force: true });
-    throw new Error("The download was incomplete.");
-  }
-
+  const received = await download(asset.browser_download_url, zipFile, (_chunk, received) => {
+    if (Date.now() - sent < 200) return;
+    sent = Date.now();
+    progress({ id, received, total: asset.size });
+  });
   const target = dirOf(id);
-  fs.rmSync(target, { recursive: true, force: true });
-  fs.mkdirSync(target, { recursive: true });
-  new AdmZip(zipFile).extractAllTo(target, true);
-  fs.rmSync(zipFile, { force: true });
+  try {
+    if (asset.size && received !== asset.size) throw new Error("The download was incomplete.");
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.mkdirSync(target, { recursive: true });
+    new AdmZip(zipFile).extractAllTo(target, true);
+  } finally {
+    fs.rmSync(zipFile, { force: true });
+  }
   const exe = findFile(target, def.exe);
   if (!exe) {
     fs.rmSync(target, { recursive: true, force: true });
@@ -168,110 +147,47 @@ async function install(id: EngineId) {
 const engineScale = (id: EngineId, wanted: number) =>
   id === "waifu2x" ? (wanted <= 2 ? 2 : 4) : Math.min(Math.max(wanted, 2), 4);
 
-type UpscalePayload = {
-  engine: EngineId;
-  imagePath: string;
-  outputPath: string;
-  scale: string;
-  saveImageAs: string;
-  noise: number;
-  gpuId: string | null;
-  tileSize: number | null;
-  ttaMode: boolean;
-  useCustomWidth: boolean;
-  customWidth: string | null;
-  compression: string;
-  tag?: string;
-};
+/** Upscales with Real-CUGAN or waifu2x into `work`. Returns false when stopped. */
+export async function runAddOn(job: UpscaleJob, work: string, onPercent: (value: number) => void): Promise<boolean> {
+  const id = job.engine!;
+  const info = readInfo(id);
+  if (!info) throw new Error("This engine is not installed. Install it on the Models page.");
 
-async function upscaleWithEngine(payload: UpscalePayload) {
-  const window = getMainWindow();
-  if (!window) return;
-  const fail = (message: string) =>
-    window.webContents.send(ELECTRON_COMMANDS.UPSCALE_ERROR, message);
-  const info = readInfo(payload.engine);
-  if (!info) return fail("This engine is not installed. Install it on the Models page.");
-
-  const wanted = parseInt(payload.scale) || 4;
-  const pass = engineScale(payload.engine, wanted);
+  const wanted = parseInt(job.scale) || 4;
+  const pass = engineScale(id, wanted);
   // Real-CUGAN only ships -1, 0 and 3 denoise levels for 3x and 4x.
-  const noise =
-    payload.engine === "realcugan" && pass >= 3 && payload.noise === 1
-      ? 0
-      : payload.noise;
-  const base = path.parse(payload.imagePath).name;
-  const label = payload.useCustomWidth ? `${payload.customWidth}px` : `${wanted}x`;
-  const final = path.join(
-    payload.outputPath,
-    `${base}_ultrascale_${label}_${payload.engine}${payload.tag ?? ""}.${payload.saveImageAs}`,
-  );
-  const tempDir = path.join(app.getPath("userData"), "temp");
-  fs.mkdirSync(tempDir, { recursive: true });
-  const raw = path.join(tempDir, `engine-${Date.now()}.png`);
-  const cleanupRaw = () => {
-    try {
-      fs.rmSync(raw, { force: true });
-    } catch {}
-  };
+  const noise = id === "realcugan" && pass >= 3 && job.noise === 1 ? 0 : job.noise;
+  fs.mkdirSync(tempDir(), { recursive: true });
+  const raw = path.join(tempDir(), `engine-${crypto.randomUUID()}.png`);
 
-  const args = ["-i", payload.imagePath, "-o", raw, "-s", String(pass), "-n", String(noise), "-f", "png"];
-  if (payload.gpuId) args.push("-g", payload.gpuId);
-  if (payload.tileSize) args.push("-t", String(payload.tileSize));
-  if (payload.ttaMode) args.push("-x");
+  const args = ["-i", job.imagePath, "-o", raw, "-s", String(pass), "-n", String(noise), "-f", "png"];
+  if (job.gpuId) args.push("-g", job.gpuId);
+  if (job.tileSize) args.push("-t", String(job.tileSize));
+  if (job.ttaMode) args.push("-x");
   logit("📢 Engine command: ", [info.exe, ...args].join(" "));
-
-  setStopped(false);
-  const child = spawn(info.exe, args, { cwd: path.dirname(info.exe) });
-  const entry = { process: child, kill: () => child.kill() };
-  setChildProcesses(entry);
-  let errorText = "";
-  let lineBuf = "";
-  child.stderr.on("data", (data) => {
-    const text = data.toString();
-    window.webContents.send(ELECTRON_COMMANDS.UPSCALE_PROGRESS, text);
-    lineBuf += text;
-    const lines = lineBuf.split(/\r?\n|\r/);
-    lineBuf = lines.pop() ?? "";
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed && !/^[\d.,]+\s*%$/.test(trimmed)) {
-        errorText = (errorText + "\n" + trimmed).slice(-400);
-      }
-    }
-  });
-  child.on("error", (error) => {
-    removeChildProcess(entry);
-    cleanupRaw();
-    fail(String(error));
-  });
-  child.on("close", async (code) => {
-    removeChildProcess(entry);
-    if (stopped) {
-      cleanupRaw();
-      return;
-    }
-    const tail = lineBuf.trim();
-    if (tail && !/^[\d.,]+\s*%$/.test(tail)) errorText = (errorText + "\n" + tail).slice(-400);
-    if (code !== 0 || !fs.existsSync(raw)) {
-      cleanupRaw();
-      return fail(errorText.trim() || `The engine stopped with code ${code}.`);
-    }
-    try {
-      const sharp = require("sharp");
-      let image = sharp(raw, { limitInputPixels: false }).keepMetadata();
-      const meta = await image.metadata();
-      const width = payload.useCustomWidth
-        ? parseInt(payload.customWidth ?? "0")
-        : Math.round((meta.width / pass) * wanted);
-      if (width > 0 && width !== meta.width) image = image.resize({ width });
-      await writeAs(image, final, payload.saveImageAs, parseInt(payload.compression) || 0);
-      cleanupRaw();
-      window.webContents.send(ELECTRON_COMMANDS.UPSCALE_DONE, final);
-    } catch (error: any) {
-      cleanupRaw();
-      fail(`Could not save the result: ${error?.message ?? error}`);
-    }
-  });
+  try {
+    const percent = percentReader();
+    const run = await runProgram(info.exe, args, {
+      group: "upscale",
+      cwd: path.dirname(info.exe),
+      onText: (text) => {
+        const value = percent(text);
+        if (value !== null) onPercent(value);
+      },
+    });
+    if (run.stopped) return false;
+    if (run.code !== 0 || !fs.existsSync(raw))
+      throw new Error(run.text.slice(-400).trim() || `The engine stopped with code ${run.code}.`);
+    const sharp = require("sharp");
+    let image = sharp(raw, { limitInputPixels: false }).keepMetadata();
+    const meta = await image.metadata();
+    const width = job.customWidth ? parseInt(job.customWidth) : Math.round((meta.width / pass) * wanted);
+    if (width > 0 && width !== meta.width) image = image.resize({ width });
+    await writeAs(image, work, job.format, parseInt(job.compression) || 0);
+    return true;
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
 }
 
 const quality = (compression: number, fallback: number) =>
@@ -284,41 +200,33 @@ async function writeAs(image: any, file: string, format: string, compression: nu
   return image.png().toFile(file);
 }
 
-/** Turn a finished PNG into AVIF or JPEG XL in the wanted folder. */
+/** Turn a finished PNG into AVIF or JPEG XL. Returns false when stopped. */
 async function convertOutput(payload: {
   input: string;
-  outputDir: string;
+  work: string;
   format: "avif" | "jxl";
   compression: number;
 }) {
-  const name = path.parse(payload.input).name;
-  const target = path.join(payload.outputDir, `${name}.${payload.format}`);
   if (payload.format === "avif") {
     const sharp = require("sharp");
     await sharp(payload.input, { limitInputPixels: false })
       .keepMetadata()
       .avif({ quality: quality(payload.compression, 80) })
-      .toFile(target);
-    return target;
+      .toFile(payload.work);
+    fs.rmSync(payload.input, { force: true }); // the full-size PNG is no longer needed
+    return true;
   }
   const info = readInfo("jxl");
   if (!info) throw new Error("The JPEG XL encoder is not installed. Install it on the Models page.");
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(
-      info.exe,
-      [payload.input, target, "-q", String(quality(payload.compression, 90))],
-      { cwd: path.dirname(info.exe) },
-    );
-    let text = "";
-    child.stderr.on("data", (d) => (text = (text + d.toString()).slice(-300)));
-    child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0 && fs.existsSync(target)
-        ? resolve()
-        : reject(new Error(text.trim() || `cjxl stopped with code ${code}`)),
-    );
-  });
-  return target;
+  const run = await runProgram(
+    info.exe,
+    [payload.input, payload.work, "-q", String(quality(payload.compression, 90))],
+    { group: "upscale", cwd: path.dirname(info.exe) },
+  );
+  if (run.stopped) return false;
+  if (run.code !== 0 || !fs.existsSync(payload.work))
+    throw new Error(run.text.slice(-300).trim() || `cjxl stopped with code ${run.code}`);
+  return true;
 }
 
 export function registerEngines() {
@@ -345,14 +253,11 @@ export function registerEngines() {
     if (ENGINES[id] && !busy) fs.rmSync(dirOf(id), { recursive: true, force: true });
     return getState();
   });
-  ipcMain.on(ELECTRON_COMMANDS.ENGINE_UPSCALE, (_e, payload: UpscalePayload) => {
-    upscaleWithEngine(payload);
-  });
   ipcMain.handle(ELECTRON_COMMANDS.CONVERT_OUTPUT, async (_e, payload) => {
     try {
-      return { path: await convertOutput(payload) };
+      return { ok: await convertOutput(payload) };
     } catch (error: any) {
-      return { error: error?.message ?? String(error) };
+      return { ok: false, error: error?.message ?? String(error) };
     }
   });
 }

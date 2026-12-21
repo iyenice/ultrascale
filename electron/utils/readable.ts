@@ -18,6 +18,13 @@ let nextId = 1;
 let idle: NodeJS.Timeout | null = null;
 const waiting = new Map<number, { resolve: (value: any) => void; reject: (e: Error) => void }>();
 
+function letGo() {
+  if (waiting.size > 0) return;
+  const old = worker;
+  worker = null; // a photo that comes in now gets a new one
+  old?.kill();
+}
+
 /** Writes `output`; without it, returns a small preview and the size. */
 export function readHeic(input: string, output?: string) {
   return new Promise<any>((resolve, reject) => {
@@ -33,10 +40,11 @@ export function readHeic(input: string, output?: string) {
         if (message.ok) job?.resolve(message.value);
         else job?.reject(new Error(message.error));
         // the decoder keeps its memory, so let it go when there is no more work
-        if (waiting.size === 0) idle = setTimeout(() => waiting.size === 0 && worker?.kill(), 20_000);
+        if (waiting.size === 0) idle = setTimeout(letGo, 20_000);
       });
       started.on("exit", () => {
-        if (worker === started) worker = null;
+        if (worker !== started) return; // let go on purpose, or already replaced
+        worker = null;
         waiting.forEach((job) => job.reject(new Error("The HEIC reader stopped.")));
         waiting.clear();
       });
