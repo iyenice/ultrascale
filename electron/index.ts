@@ -29,6 +29,22 @@ import settings from "electron-settings";
 import pasteImage from "./commands/paste-image";
 import path from "path";
 
+// An unexpected error must fail the image, never leave the queue waiting.
+const guarded =
+  <T>(run: (event: any, payload: T) => Promise<unknown>) =>
+  async (event: any, payload: T) => {
+    try {
+      await run(event, payload);
+    } catch (error: any) {
+      logit("❌ Upscale could not start: ", error?.stack ?? String(error));
+      getMainWindow()?.setProgressBar(-1);
+      getMainWindow()?.webContents.send(
+        ELECTRON_COMMANDS.UPSCALE_ERROR,
+        `Could not start: ${error?.message ?? error}`,
+      );
+    }
+  };
+
 // INITIALIZATION
 log.initialize({ preload: true });
 
@@ -133,11 +149,11 @@ ipcMain.handle(
   customModelsSelect,
 );
 
-ipcMain.on(ELECTRON_COMMANDS.UPSCALE, imageUpscale);
+ipcMain.on(ELECTRON_COMMANDS.UPSCALE, guarded(imageUpscale));
 
-ipcMain.on(ELECTRON_COMMANDS.FOLDER_UPSCALE, batchUpscale);
+ipcMain.on(ELECTRON_COMMANDS.FOLDER_UPSCALE, guarded(batchUpscale));
 
-ipcMain.on(ELECTRON_COMMANDS.DOUBLE_UPSCALE, doubleUpscale);
+ipcMain.on(ELECTRON_COMMANDS.DOUBLE_UPSCALE, guarded(doubleUpscale));
 
 ipcMain.on(ELECTRON_COMMANDS.PASTE_IMAGE, pasteImage);
 

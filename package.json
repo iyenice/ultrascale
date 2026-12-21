@@ -1,7 +1,7 @@
 {
   "name": "ultrascale",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "productName": "UltraScale",
   "description": "Portable Windows AI image upscaler with face restoration",
   "author": {
@@ -53,6 +53,18 @@
       {
         "from": "resources/icons/512x512.png",
         "to": "resources/512x512.png"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "NOTICE",
+        "to": "NOTICE.txt"
+      },
+      {
+        "from": "Real-ESRGAN_LICENSE.txt",
+        "to": "LICENSE.Real-ESRGAN.txt"
       }
     ],
     "files": [

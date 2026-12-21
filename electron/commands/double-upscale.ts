@@ -22,7 +22,7 @@ import { DoubleUpscalePayload } from "../../common/types/types";
 import { ImageFormat } from "../types/types";
 import showNotification from "../utils/show-notification";
 import getFilenameFromPath from "../../common/get-file-name";
-import decodePath from "../../common/decode-path";
+import normalizePath from "../../common/normalize-path";
 import getDirectoryFromPath from "../../common/get-directory-from-path";
 import { MODELS } from "../../common/models-list";
 import { copyMetadata } from "../utils/copy-metadata";
@@ -40,9 +40,9 @@ const doubleUpscale = async (_event: any, payload: DoubleUpscalePayload) => {
   const model = payload.model;
   const gpuId = payload.gpuId as string;
   const saveImageAs = payload.saveImageAs as ImageFormat;
-  const imagePath = decodePath(payload.imagePath);
+  const imagePath = normalizePath(payload.imagePath);
   const inputDir = getDirectoryFromPath(imagePath);
-  const outputDir = decodePath(payload.outputPath);
+  const outputDir = normalizePath(payload.outputPath);
   const fullfileName = getFilenameFromPath(imagePath);
   const fileName = parse(fullfileName).name;
 
@@ -54,6 +54,7 @@ const doubleUpscale = async (_event: any, payload: DoubleUpscalePayload) => {
     fileName +
     "_ultrascale_" +
     (useCustomWidth ? `${customWidth}px_` : `${scale}x_`) +
+    "twice_" + // or a normal run would later reuse this larger result
     model +
     "." +
     saveImageAs;

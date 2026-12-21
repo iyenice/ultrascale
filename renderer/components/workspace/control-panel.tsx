@@ -11,6 +11,7 @@ import {
   Preset,
   presetsAtom,
   printSizeAtom,
+  targetWidthAtom,
   queueAtom,
   runningAtom,
   SizeMode,
@@ -57,7 +58,7 @@ const ControlPanel = () => {
   const [presetName, setPresetName] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
-  const [widthDraft, setWidthDraft] = useState(customWidth || 3840);
+  const [widthDraft, setWidthDraft] = useAtom(targetWidthAtom);
 
   const active = queue.find((item) => item.id === activeId) ?? null;
   const todo = queue.filter((item) => item.status !== "done");

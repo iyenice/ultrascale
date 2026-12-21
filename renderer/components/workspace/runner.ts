@@ -231,7 +231,7 @@ async function runOne(item: QueueItem): Promise<void> {
   const local = tracker!;
   local.begin("upscale");
   const tick = () => {
-    if (tracker !== local) return;
+    if (tracker !== local) return clearInterval(ticker);
     const step = local.step as StepId | undefined;
     if (step === "faces" && facePhase === "load" && loadAt) {
       const left = Math.max(0, loadSpeedMs() - (Date.now() - loadAt));
@@ -275,8 +275,8 @@ async function runOne(item: QueueItem): Promise<void> {
                     : "Starting",
     });
   };
-  tick();
   const ticker = setInterval(tick, 250);
+  tick();
   const upscaleStarted = Date.now();
   let outcome = await new Promise<Outcome>((resolve) => {
     pending = { id: item.id, resolve, twice };
@@ -398,7 +398,21 @@ export async function runQueue(ids?: string[]) {
     const item = get(queueAtom).find((entry) => entry.id === id);
     if (!item) continue;
     if (many) appStore.set(activeIdAtom, id);
-    await runOne(item);
+    try {
+      await runOne(item);
+    } catch (error: any) {
+      pending = null;
+      tracker = null;
+      patch(id, {
+        status: "failed",
+        progress: 0,
+        stage: undefined,
+        step: undefined,
+        detail: undefined,
+        remaining: null,
+        note: String(error?.message ?? error).slice(0, 240),
+      });
+    }
   }
   appStore.set(runningAtom, false);
 }

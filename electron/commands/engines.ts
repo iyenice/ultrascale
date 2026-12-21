@@ -319,11 +319,10 @@ async function convertOutput(payload: {
 }
 
 export function registerEngines() {
-  // Crops, pasted images and intermediate files only matter for one session.
-  app.whenReady().then(() => {
-    fs.rmSync(tempDir(), { recursive: true, force: true });
-    fs.mkdirSync(tempDir(), { recursive: true });
-  });
+  // index.ts empties the temp folder at startup, and only in the first instance.
+  // Emptying it here would also run in a second launch (Explorer right-click)
+  // and delete files the running app is using.
+  app.whenReady().then(() => fs.mkdirSync(tempDir(), { recursive: true }));
   ipcMain.handle(ELECTRON_COMMANDS.ENGINES_GET, () => getState());
   ipcMain.handle(ELECTRON_COMMANDS.ENGINES_INSTALL, async (_e, id: EngineId) => {
     if (busy || !ENGINES[id]) return getState();

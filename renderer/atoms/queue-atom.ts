@@ -42,6 +42,10 @@ export const runningAtom = atom(false);
 
 export type SizeMode = "scale" | "width" | "print";
 export const sizeModeAtom = atomWithStorage<SizeMode>("sizeMode", "scale");
+/** The width typed under Size > Width, remembered between starts. */
+export const targetWidthAtom = atomWithStorage("targetWidth", 3840, undefined, {
+  getOnInit: true,
+});
 export const printSizeAtom = atomWithStorage("printSize", { cm: 30, dpi: 300 });
 
 export type Preset = {

@@ -79,8 +79,7 @@ export function registerWorkspace() {
       const sharp = require("sharp");
       const dir = path.join(app.getPath("userData"), "temp");
       fs.mkdirSync(dir, { recursive: true });
-      const job = path.join(dir, `crop-${Date.now()}`);
-      fs.mkdirSync(job, { recursive: true });
+      const job = fs.mkdtempSync(path.join(dir, "crop-"));
       const out = path.join(job, `${path.parse(payload.name).name}_crop.png`);
       const image = openImage(sharp, payload.path).rotate();
       const meta = await image.metadata();
@@ -97,14 +96,21 @@ export function registerWorkspace() {
     },
   );
 
-  // Convert non-native formats (AVIF, BMP, TIFF) into a temp PNG for the NCNN engines.
+  // Give the engines a file they read correctly: AVIF, BMP, TIFF and rotated
+  // phone photos become an upright temp PNG.
   ipcMain.handle(ELECTRON_COMMANDS.PREPARE_INPUT, async (_e, filePath: string) => {
-    if (NCNN_NATIVE.test(filePath)) return filePath;
+    if (NCNN_NATIVE.test(filePath)) {
+      // The engine ignores the EXIF orientation tag, so portrait phone photos
+      // would come out sideways (and faces would not be found).
+      const meta = await require("sharp")(filePath, { limitInputPixels: false })
+        .metadata()
+        .catch(() => null);
+      if (!meta?.orientation || meta.orientation === 1) return filePath;
+    }
     const dir = path.join(app.getPath("userData"), "temp");
     fs.mkdirSync(dir, { recursive: true });
     // Own folder per file, so the result keeps the original name (no timestamp).
-    const job = path.join(dir, `input-${Date.now()}`);
-    fs.mkdirSync(job, { recursive: true });
+    const job = fs.mkdtempSync(path.join(dir, "input-"));
     const out = path.join(job, `${path.parse(filePath).name}.png`);
     const sharp = require("sharp");
     await openImage(sharp, filePath)

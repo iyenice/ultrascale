@@ -5,3 +5,7 @@ This program is a modified version of Upscayl
 (https://github.com/upscayl/upscayl), Copyright (C) Nayam Amarshe and TGS963,
 licensed under the GNU Affero General Public License v3.0. UltraScale is
 distributed under the same license; see LICENSE.
+
+The upscaling engine (resources/bin/ultrascale-bin.exe) is upscayl-ncnn,
+https://github.com/upscayl/upscayl-ncnn, licensed under the GNU Affero General
+Public License v3.0. The only change is the wording of two messages.

@@ -32,9 +32,9 @@ const batchUpscale = async (event, payload: BatchUpscalePayload) => {
   const gpuId = payload.gpuId;
   const saveImageAs = payload.saveImageAs;
   // GET THE IMAGE DIRECTORY
-  let inputDir = decodeURIComponent(payload.batchFolderPath);
+  let inputDir = payload.batchFolderPath;
   // GET THE OUTPUT DIRECTORY
-  let outputFolderPath = decodeURIComponent(payload.outputPath);
+  let outputFolderPath = payload.outputPath;
   const outputFolderName = `upscale_${saveImageAs}_${model}_${
     useCustomWidth ? `${customWidth}px` : `${scale}x`
   }`;
