@@ -1,0 +1,16 @@
+import * as ResEdit from 'resedit'; import * as PE from 'pe-library'; import fs from 'fs';
+const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version;
+const [a, b, c] = version.split('.').map(Number);
+const [exePath, icoPath] = process.argv.slice(2);
+const exe = PE.NtExecutable.from(fs.readFileSync(exePath), {ignoreCert:true});
+const res = PE.NtExecutableResource.from(exe);
+const ico = ResEdit.Data.IconFile.from(fs.readFileSync(icoPath));
+const groups = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries);
+ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, groups[0].id, groups[0].lang, ico.icons.map(i=>i.data));
+const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
+const l = vi.getAllLanguagesForStringValues()[0];
+vi.setStringValues(l, {ProductName:'UltraScale', FileDescription:'UltraScale', CompanyName:'Ilker Yenice', LegalCopyright:'Ilker Yenice. AGPL-3.0', FileVersion:version, ProductVersion:version, OriginalFilename:'UltraScale.exe', InternalName:'UltraScale'});
+vi.setFileVersion(a, b, c, 0); vi.setProductVersion(a, b, c, 0);
+vi.outputToResourceEntries(res.entries);
+res.outputResource(exe); fs.writeFileSync(exePath, Buffer.from(exe.generate()));
+console.log('ok', groups.length, 'icon groups; types:', [...new Set(res.entries.map(e=>e.type))].join(','));

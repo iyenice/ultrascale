@@ -1,0 +1,38 @@
+# UltraScale
+
+A portable Windows app for AI image upscaling, with face restoration.
+
+- **Upscaling:** Real-ESRGAN models on NCNN/Vulkan, plus a downloadable model catalogue that can check for model updates. Real-CUGAN and waifu2x are optional engines.
+- **Face restoration:** GFPGAN 1.4 or CodeFormer on ONNX Runtime. It runs on the graphics card through DirectML and moves to the processor if the card fails. Faces are found with YOLOv8-face, including small faces in group photos.
+- **Workflow:** queue with per-file progress, presets, crop, "Run the model twice", watch folder and Explorer right-click.
+- **Viewer:** split, side-by-side or single view, with smooth zoom on very large images.
+- **Input:** PNG, JPG, WEBP, AVIF, BMP and TIFF. **Output:** PNG, JPG, WEBP and AVIF.
+- **Portable:** settings, logs and downloaded models live in a `data` folder beside `UltraScale.exe`. Nothing is written to AppData.
+
+## Download
+
+Get the latest Windows build from [Releases](https://github.com/iyenice/ultrascale/releases), unzip it anywhere and run `UltraScale.exe`.
+
+## Build
+
+```
+npm install
+npm run dist:win
+```
+
+The app is written to `dist/win-unpacked`. The main process compiles to `export/electron` and the interface (a Next.js static export) to `renderer/out`.
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `electron/` | Main process: engine runs, face restoration worker, model catalogue |
+| `renderer/` | Interface |
+| `common/` | Code shared by both |
+| `resources/` | Bundled engine (`win/bin`) and the built-in models |
+| `catalog/` | Extra models offered on the Models page |
+| `build-tools/` | App icon and the script that stamps the exe's icon and version |
+
+## License
+
+GNU AGPL-3.0. See `LICENSE` and `NOTICE`. Models keep their own licenses: see `Real-ESRGAN_LICENSE.txt` and `catalog/README.md`.

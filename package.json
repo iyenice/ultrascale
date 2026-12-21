@@ -1,0 +1,135 @@
+{
+  "name": "ultrascale",
+  "private": true,
+  "version": "1.0.0",
+  "productName": "UltraScale",
+  "description": "Portable Windows AI image upscaler with face restoration",
+  "author": {
+    "name": "Ilker Yenice",
+    "url": "https://github.com/iyenice"
+  },
+  "homepage": "https://github.com/iyenice/ultrascale",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iyenice/ultrascale"
+  },
+  "license": "AGPL-3.0",
+  "main": "export/electron/index.js",
+  "scripts": {
+    "clean": "rimraf dist renderer/.next renderer/out",
+    "start": "tsc && electron .",
+    "build": "node -e \"require('fs').rmSync('export',{recursive:true,force:true})\" && tsc && next build renderer",
+    "dist:win": "npm run build && electron-builder --win --x64 --dir && node build-tools/set-exe-icon.mjs dist/win-unpacked/UltraScale.exe build-tools/ultrascale.ico",
+    "dist:linux-test": "npm run build && electron-builder --linux dir --x64"
+  },
+  "build": {
+    "productName": "UltraScale",
+    "appId": "com.ilkeryenice.ultrascale",
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/sharp/**/*",
+      "**/node_modules/@img/**/*",
+      "**/node_modules/onnxruntime-node/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "resources/${os}/bin",
+        "to": "resources/bin",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/models",
+        "to": "resources/models",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/icons/128x128.png",
+        "to": "resources/128x128.png"
+      },
+      {
+        "from": "resources/icons/512x512.png",
+        "to": "resources/512x512.png"
+      }
+    ],
+    "files": [
+      "export",
+      "renderer/out"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build-tools/ultrascale.ico",
+      "signAndEditExecutable": false,
+      "files": [
+        "export",
+        "renderer/out",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+        "!**/node_modules/@img/sharp-libvips-linux*/**",
+        "!**/node_modules/@img/sharp-linux*/**"
+      ]
+    },
+    "artifactName": "${productName}-${version}-${os}.${ext}",
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "resources/icons/",
+      "category": "Graphics"
+    }
+  },
+  "devDependencies": {
+    "@tailwindcss/typography": "^0.5.15",
+    "@types/node": "^18.15.12",
+    "@types/react": "^18.0.37",
+    "@types/react-dom": "^18.0.11",
+    "autoprefixer": "^10.4.20",
+    "cross-env": "^7.0.3",
+    "daisyui": "^4.12.23",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "next": "^15.2.4",
+    "pe-library": "^0.4.1",
+    "postcss": "^8.4.49",
+    "prettier": "^3.4.2",
+    "prettier-plugin-tailwindcss": "^0.6.9",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "resedit": "^1.7.2",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^4.8.4"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "@radix-ui/react-toast": "^1.2.4",
+    "adm-zip": "^0.6.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dotenv": "^16.4.7",
+    "electron-is-dev": "^2.0.0",
+    "electron-log": "^5.2.4",
+    "electron-next": "^3.1.5",
+    "electron-settings": "^4.0.4",
+    "exiftool-vendored": "^29.3.0",
+    "jotai": "^2.11.0",
+    "lucide-react": "^0.469.0",
+    "onnxruntime-node": "^1.31.1",
+    "react-tooltip": "^5.28.0",
+    "sharp": "^0.35.6",
+    "tailwind-merge": "^2.6.0",
+    "tailwind-scrollbar": "^3.1.0",
+    "tailwindcss-animate": "^1.0.7"
+  }
+}
