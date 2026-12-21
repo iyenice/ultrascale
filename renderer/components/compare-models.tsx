@@ -121,6 +121,9 @@ const CompareModels = ({
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Compare models"
         className="flex max-h-full w-full max-w-5xl flex-col rounded-2xl border border-neutral/60 bg-base-300 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

@@ -111,8 +111,7 @@ export function registerUpscale() {
   });
   ipcMain.handle(ELECTRON_COMMANDS.FINISH_RESULT, async (_e, plan: ResultPlan) => {
     try {
-      await results.finish(plan);
-      return { ok: true };
+      return { ok: true, file: await results.finish(plan) };
     } catch (error) {
       return { ok: false, error: `The result could not be saved: ${describe(error)}` };
     }

@@ -22,6 +22,7 @@ import {
 } from "./runner";
 import { clock, STEP_LABEL } from "./progress";
 import { enginesAtom } from "@/atoms/queue-atom";
+import { activeTabAtom } from "@/atoms/user-settings-atom";
 import { useSetAtom } from "jotai";
 
 const formatBytes = (bytes?: number) => {
@@ -42,6 +43,7 @@ const Workspace = () => {
   const [dragging, setDragging] = useState(false);
   const [cropping, setCropping] = useState(false);
   const active = queue.find((item) => item.id === activeId) ?? null;
+  const activeTab = useAtomValue(activeTabAtom);
 
   const setEngines = useSetAtom(enginesAtom);
 
@@ -67,6 +69,8 @@ const Workspace = () => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      // the photos stay loaded behind other pages and dialogs
+      if (activeTab !== "upscale" || document.querySelector("[role=dialog]")) return;
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         if (!running && queue.length > 0) {
           e.preventDefault();
@@ -89,7 +93,7 @@ const Workspace = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [queue, activeId, active, running]);
+  }, [queue, activeId, active, running, activeTab]);
 
   useEffect(() => {
     wireRunner();

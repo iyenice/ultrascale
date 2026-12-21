@@ -1,20 +1,15 @@
 import { ELECTRON_COMMANDS } from "@common/electron-commands";
 import { useEffect } from "react";
-import useLogger from "./use-logger";
 
 export const initCustomModels = () => {
-  const logit = useLogger();
-
   useEffect(() => {
     try {
       const raw = localStorage.getItem("customModelsPath");
-      const customModelsPath = raw ? JSON.parse(raw) : null;
-      if (typeof customModelsPath === "string" && customModelsPath.length > 0) {
-        window.electron.send(ELECTRON_COMMANDS.GET_MODELS_LIST, customModelsPath);
-        logit("🎯 GET_MODELS_LIST: ", customModelsPath);
-      }
+      const saved = raw ? JSON.parse(raw) : null;
+      // without a chosen folder, the app's own models folder is listed
+      window.electron.send(ELECTRON_COMMANDS.GET_MODELS_LIST, typeof saved === "string" ? saved : "");
     } catch {
-      // Ignore corrupt localStorage entry
+      window.electron.send(ELECTRON_COMMANDS.GET_MODELS_LIST, "");
     }
   }, []);
 };

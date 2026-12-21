@@ -430,3 +430,37 @@ test("Stop during the search for faces' graphics card is not ignored", async () 
   await app.js(`window.electron.send("Faces: Cancel",null)`);
   assert.match((await result).error, /stopped/i);
 });
+
+test("keys pressed on another page or in a dialog do not touch the photos behind it", async () => {
+  const a = await picture(photo("a.png"));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(a);
+  const press = (key, init = {}) =>
+    app.js(`document.body.dispatchEvent(new KeyboardEvent("keydown",{key:${JSON.stringify(key)},bubbles:true,...${JSON.stringify(init)}}))`);
+  await app.click("^Settings$");
+  await press("Delete");
+  await press("Enter", { ctrlKey: true });
+  await wait(400);
+  assert.equal((await app.items()).length, 1, "Delete on the Settings page removed the photo");
+  assert.equal(app.runs().length, 0, "Ctrl+Enter on the Settings page started a run");
+  await app.click("^Upscale$");
+  await app.click("Much faster"); // the model picker
+  await press("Delete");
+  await wait(200);
+  assert.equal((await app.items()).length, 1, "Delete in the model picker removed the photo");
+  await press("Escape");
+  await wait(200);
+  await press("Delete");
+  await wait(200);
+  assert.equal((await app.items()).length, 0, "Delete no longer works where it should");
+});
+
+test("models in the app's own folder are listed right after the start", async () => {
+  fs.mkdirSync(app.data("models"), { recursive: true });
+  for (const e of ["param", "bin"]) fs.writeFileSync(app.data(`models/Extra_x4.${e}`), "x");
+  await app.start();
+  await wait(1000);
+  await app.click("Best all-round");
+  await until(async () => /Extra_x4/.test(await app.text()), "the model", 2000);
+});

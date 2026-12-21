@@ -18,9 +18,7 @@
   "include": [
     "./electron/**/*",
     "./common/**/*",
-    "./renderer/**/*",
-    "scripts/generate-schema.js",
-    "scripts/validate-schema.js"
+    "./renderer/**/*"
   ],
   "exclude": ["node_modules", "public", "renderer"]
 }

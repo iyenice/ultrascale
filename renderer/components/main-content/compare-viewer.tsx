@@ -155,6 +155,7 @@ const CompareViewer = ({
     const down = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (!ref.current?.offsetParent || document.querySelector("[role=dialog]")) return; // not in view
       if (e.code === "Space") {
         e.preventDefault();
         setPeek(true);

@@ -110,23 +110,28 @@ export class Results {
     return { file, work, done, entry: { file, source, settings } };
   }
 
-  /** Gives a finished file its real name. */
-  async finish(plan: ResultPlan) {
+  /** Gives a finished file its real name and returns that name. */
+  async finish(plan: ResultPlan): Promise<string> {
+    const { dir, name, ext } = path.parse(plan.file);
+    let file = plan.file;
     // virus scanners and previews can hold a new file for a moment
     for (let attempt = 1; ; attempt++) {
       try {
-        fs.renameSync(plan.work, plan.file);
+        fs.renameSync(plan.work, file);
         break;
       } catch (error: any) {
-        if (attempt === 6 || !/^(EPERM|EBUSY|EACCES)$/.test(error?.code)) throw error;
+        if (!fs.existsSync(plan.work) || attempt > 6 || !/^(EPERM|EBUSY|EACCES)$/.test(error?.code)) throw error;
+        // The old result is open in another program: save beside it.
+        if (attempt === 6) for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${name} (${n})${ext}`);
         await new Promise((r) => setTimeout(r, 150 * attempt));
       }
     }
     const index = this.read();
-    index.results = index.results.filter((r) => !this.same(r.file, plan.file));
-    index.results.push(plan.entry);
+    index.results = index.results.filter((r) => !this.same(r.file, file));
+    index.results.push({ ...plan.entry, file });
     index.unfinished = index.unfinished.filter((f) => f !== plan.work);
     this.write(index);
+    return file;
   }
 
   /** Drops a file that will not become a result. */

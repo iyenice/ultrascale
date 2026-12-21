@@ -73,6 +73,9 @@ const ModelPicker = () => {
           onDoubleClick={(e) => e.stopPropagation()}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose a model"
             className="flex max-h-full w-full max-w-4xl flex-col rounded-2xl border border-neutral/60 bg-base-300 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >

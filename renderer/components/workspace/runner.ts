@@ -361,7 +361,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     const named = await invoke(ELECTRON_COMMANDS.FINISH_RESULT, result);
     if (!named.ok) throw new Ended(false, named.error);
     goOn();
-    await succeed(result.file, { note, preview });
+    await succeed(named.file, { note, preview });
     const took = Date.now() - started;
     appStore.set(userStatsAtom, (prev) => ({
       ...prev,
