@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { stored } from "./stored";
 import { ImageFormat } from "@/lib/valid-formats";
 
 export type Crop = { x: number; y: number; w: number; h: number }; // 0..1 of the image
@@ -43,12 +43,10 @@ export const activeIdAtom = atom<string>("");
 export const runningAtom = atom(false);
 
 export type SizeMode = "scale" | "width" | "print";
-export const sizeModeAtom = atomWithStorage<SizeMode>("sizeMode", "scale");
+export const sizeModeAtom = stored<SizeMode>("sizeMode", "scale");
 /** The width typed under Size > Width, remembered between starts. */
-export const targetWidthAtom = atomWithStorage("targetWidth", 3840, undefined, {
-  getOnInit: true,
-});
-export const printSizeAtom = atomWithStorage("printSize", { cm: 30, dpi: 300 });
+export const targetWidthAtom = stored("targetWidth", 3840);
+export const printSizeAtom = stored("printSize", { cm: 30, dpi: 300 });
 
 export type Preset = {
   name: string;
@@ -62,13 +60,13 @@ export type Preset = {
   twice: boolean;
   extraFormat?: ExtraFormat;
 };
-export const presetsAtom = atomWithStorage<Preset[]>("presets", []);
+export const presetsAtom = stored<Preset[]>("presets", []);
 
 /** Output formats the built-in engine cannot write itself. */
 export type ExtraFormat = "" | "avif" | "jxl";
-export const extraFormatAtom = atomWithStorage<ExtraFormat>("extraFormat", "");
+export const extraFormatAtom = stored<ExtraFormat>("extraFormat", "");
 /** Denoise strength for the drawn-art engines: -1 off, 1 light, 3 strong. */
-export const noiseAtom = atomWithStorage<number>("engineNoise", -1);
+export const noiseAtom = stored<number>("engineNoise", -1);
 
 export type EngineState = {
   tempDir: string;
@@ -85,11 +83,11 @@ export const ENGINE_MODELS: Record<string, { name: string; note: string }> = {
 };
 
 export type FaceModel = "off" | "gfpgan" | "codeformer";
-export const faceModelAtom = atomWithStorage<FaceModel>("faceModel", "off");
-export const faceStrengthAtom = atomWithStorage("faceStrength", 80);
-export const faceFidelityAtom = atomWithStorage("faceFidelity", 0.6);
-export const faceDetailedAtom = atomWithStorage("faceDetailed", false);
+export const faceModelAtom = stored<FaceModel>("faceModel", "off");
+export const faceStrengthAtom = stored("faceStrength", 80);
+export const faceFidelityAtom = stored("faceFidelity", 0.6);
+export const faceDetailedAtom = stored("faceDetailed", false);
 export type FaceDevice = "auto" | "gpu" | "cpu";
-export const faceDeviceAtom = atomWithStorage<FaceDevice>("faceDevice", "auto");
+export const faceDeviceAtom = stored<FaceDevice>("faceDevice", "auto");
 /** -1 = auto-pick discrete GPU on Windows */
-export const faceGpuIdAtom = atomWithStorage<number>("faceGpuId", -1);
+export const faceGpuIdAtom = stored<number>("faceGpuId", -1);

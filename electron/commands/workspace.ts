@@ -5,9 +5,9 @@ import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 import { getMainWindow } from "../main-window";
 import { openImage } from "../utils/bmp";
+import { HEIC, readable, readHeic } from "../utils/readable";
 
-const IMAGE = /\.(png|jpe?g|jfif|webp|avif|bmp|tiff?)$/i;
-const NCNN_NATIVE = /\.(png|jpe?g|jfif|webp)$/i;
+const IMAGE = /\.(png|jpe?g|jfif|webp|avif|heic|heif|hif|bmp|tiff?)$/i;
 
 const listFolder = (dir: string): string[] => {
   try {
@@ -31,7 +31,7 @@ export function registerWorkspace() {
       filters: [
         {
           name: "Images",
-          extensions: ["png", "jpg", "jpeg", "jfif", "webp", "avif", "bmp", "tif", "tiff"],
+          extensions: ["png", "jpg", "jpeg", "jfif", "webp", "avif", "heic", "heif", "hif", "bmp", "tif", "tiff"],
         },
       ],
     });
@@ -81,7 +81,7 @@ export function registerWorkspace() {
       fs.mkdirSync(dir, { recursive: true });
       const job = fs.mkdtempSync(path.join(dir, "crop-"));
       const out = path.join(job, `${path.parse(payload.name).name}_crop.png`);
-      const image = openImage(sharp, payload.path).rotate();
+      const image = openImage(sharp, await readable(payload.path)).rotate();
       const meta = await image.metadata();
       // Crop fractions refer to the image as shown, i.e. after EXIF rotation.
       const iw = meta.autoOrient?.width ?? meta.width ?? 0;
@@ -96,34 +96,12 @@ export function registerWorkspace() {
     },
   );
 
-  // Give the engines a file they read correctly: AVIF, BMP, TIFF and rotated
-  // phone photos become an upright temp PNG.
-  ipcMain.handle(ELECTRON_COMMANDS.PREPARE_INPUT, async (_e, filePath: string) => {
-    if (NCNN_NATIVE.test(filePath)) {
-      // The engine ignores the EXIF orientation tag, so portrait phone photos
-      // would come out sideways (and faces would not be found).
-      const meta = await require("sharp")(filePath, { limitInputPixels: false })
-        .metadata()
-        .catch(() => null);
-      if (!meta?.orientation || meta.orientation === 1) return filePath;
-    }
-    const dir = path.join(app.getPath("userData"), "temp");
-    fs.mkdirSync(dir, { recursive: true });
-    // Own folder per file, so the result keeps the original name (no timestamp).
-    const job = fs.mkdtempSync(path.join(dir, "input-"));
-    const out = path.join(job, `${path.parse(filePath).name}.png`);
-    const sharp = require("sharp");
-    await openImage(sharp, filePath)
-      .rotate()
-      .keepMetadata()
-      .png({ compressionLevel: 1 })
-      .toFile(out);
-    return out;
-  });
+  ipcMain.handle(ELECTRON_COMMANDS.PREPARE_INPUT, (_e, filePath: string) => readable(filePath));
 
   // Small preview for the file strip, plus the size as shown (after rotation).
   ipcMain.handle(ELECTRON_COMMANDS.THUMBNAIL, async (_e, filePath: string) => {
     try {
+      if (HEIC.test(filePath)) return await readHeic(filePath);
       const image = openImage(require("sharp"), filePath);
       const meta = await image.metadata();
       const small = await image

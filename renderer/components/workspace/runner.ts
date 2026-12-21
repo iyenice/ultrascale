@@ -138,7 +138,13 @@ export function wireRunner() {
   });
   window.electron.on(ELECTRON_COMMANDS.UPSCALE_ERROR, (_, data: string) => {
     skippedNext = false;
-    finish({ ok: false, note: String(data).trim().slice(0, 240) });
+    const text = String(data).trim();
+    finish({
+      ok: false,
+      note: /couldn't read the image/i.test(text)
+        ? "This file is damaged or is not an image."
+        : text.slice(0, 240),
+    });
   });
 }
 
@@ -154,6 +160,7 @@ async function cropToFile(item: QueueItem): Promise<string> {
 async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   patch(item.id, {
     status: "working",
+    step: "prepare",
     progress: 0,
     note: undefined,
     output: undefined,
@@ -168,10 +175,10 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     if (item.crop) {
       source = await cropToFile(item);
     } else {
-      source = item.view ?? (await window.electron.invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path));
+      source = await window.electron.invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path);
     }
   } catch {
-    patch(item.id, { status: "failed", note: "Could not prepare the image." });
+    patch(item.id, { status: "failed", step: undefined, note: "Could not read the image." });
     return;
   }
   const model = get(selectedModelIdAtom);
@@ -204,6 +211,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     tileSize: get(tileSizeAtom),
     ttaMode: get(ttaModeAtom),
     copyMetadata: get(copyMetadataAtom),
+    metadataFrom: item.path, // the engine may be given a converted copy
     engine,
     noise: get(noiseAtom),
   };
@@ -366,7 +374,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       outHeight: info?.height || undefined,
       outSize: info?.size || undefined,
       preview,
-      source: source !== item.path ? source : undefined,
+      source: item.crop ? source : undefined,
     });
     const took = Date.now() - started;
     appStore.set(userStatsAtom, (prev) => ({
@@ -453,16 +461,18 @@ export function addPaths(paths: string[]): string[] {
   appStore.set(queueAtom, (queue) => [...queue, ...fresh]);
   appStore.set(activeIdAtom, fresh[0].id);
   makeThumbs(fresh);
-  // The engine reads only PNG, JPG and WEBP (and the window cannot show TIFF),
-  // so other formats get a PNG copy used for thumbnails, the viewer, crop and compare.
-  for (const item of fresh) {
-    if (!/\.(tiff?|bmp|avif)$/i.test(item.path)) continue;
-    window.electron
-      .invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path)
-      .then((view: string) => patch(item.id, { view }))
-      .catch(() => {});
-  }
   return fresh.map((item) => item.id);
+}
+
+/** Formats the window cannot show; they get a PNG copy while they are open. */
+export const needsView = (item: QueueItem) => /\.(tiff?|bmp|avif|heic|heif|hif)$/i.test(item.path);
+export async function openView(item: QueueItem) {
+  if (!needsView(item)) return;
+  const view = await window.electron
+    .invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path)
+    .catch(() => undefined);
+  if (!view) patch(item.id, { view, note: "This photo could not be opened." });
+  else if (view !== item.view) patch(item.id, { view });
 }
 
 /** Strip previews, a few at a time so a folder of large photos stays light. */

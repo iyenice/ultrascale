@@ -9,3 +9,7 @@ distributed under the same license; see LICENSE.
 The upscaling engine (resources/bin/ultrascale-bin.exe) is upscayl-ncnn,
 https://github.com/upscayl/upscayl-ncnn, licensed under the GNU Affero General
 Public License v3.0. The only change is the wording of two messages.
+
+HEIC photos are read with libheif (https://github.com/strukturag/libheif) and
+libde265, through libheif-js, licensed under the GNU Lesser General Public
+License v3.0.

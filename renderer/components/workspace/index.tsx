@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import ControlPanel from "./control-panel";
 import CropStage from "./crop-stage";
 import {
+  needsView,
+  openView,
   addAndRun,
   addPaths,
   clearFinished,
@@ -110,7 +112,10 @@ const Workspace = () => {
     return () => window.removeEventListener("paste", onPaste);
   }, []);
 
-  useEffect(() => setCropping(false), [activeId]);
+  useEffect(() => {
+    setCropping(false);
+    if (active) openView(active);
+  }, [activeId]);
 
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -154,7 +159,7 @@ const Workspace = () => {
               <div>
                 <p className="font-display text-2xl font-bold">Drop images here</p>
                 <p className="mt-2 text-sm text-base-content/55">
-                  One image, several, or a whole folder. PNG, JPG, WEBP, AVIF, BMP or TIFF. Ctrl+V
+                  One image, several, or a whole folder. JPG, HEIC, PNG, WEBP, AVIF, BMP or TIFF. Ctrl+V
                   pastes from the clipboard.
                 </p>
               </div>
@@ -175,11 +180,16 @@ const Workspace = () => {
             </div>
           )}
 
-          {active && !finished && (
+          {active && needsView(active) && !active.view && (
+            <p className="absolute inset-0 flex items-center justify-center text-sm text-base-content/55">
+              {active.note ?? "Opening the photo…"}
+            </p>
+          )}
+          {active && !finished && (!needsView(active) || active.view) && (
             <CropStage key={active.id} item={active} cropping={cropping && !working} />
           )}
 
-          {active && finished && (
+          {active && finished && (!needsView(active) || active.view || active.source) && (
             <CompareViewer
               key={active.preview ?? active.output}
               original={sanitizePath(active.source ?? active.view ?? active.path)}

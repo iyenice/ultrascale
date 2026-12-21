@@ -184,7 +184,7 @@ const imageUpscale = async (event, payload: ImageUpscalePayload) => {
       if (payload.copyMetadata) {
         logit("🏷️ Copying metadata...");
         try {
-          await copyMetadata(imagePath, outFile);
+          await copyMetadata(payload.metadataFrom ?? imagePath, outFile);
           logit("✅ Metadata copied to: ", outFile);
         } catch (error) {
           logit("❌ Error copying metadata: ", error);

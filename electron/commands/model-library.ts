@@ -33,6 +33,8 @@ const SOURCES = {
 const DOWNLOAD_PREFIX =
   process.env.ULTRASCALE_TEST_DOWNLOAD_PREFIX ?? "https://raw.githubusercontent.com/";
 const AUTO_KEY = "model-library-auto-update";
+const LAST_KEY = "model-library-last-check";
+const AUTO_EVERY = 6 * 3600 * 1000;
 const NOTES: Record<string, string> = {
   "4x_NMKD-Siax_200k": "General purpose, good on clean or lightly compressed photos",
   "4x_NMKD-Superscale-SP_178000_G": "Clean real-world photos without artifacts",
@@ -111,6 +113,8 @@ async function fetchListing(url: string): Promise<RemoteFile[]> {
       "User-Agent": "UltraScale",
     },
   });
+  if (res.status === 403 || res.status === 429)
+    throw new Error("GitHub allows a limited number of checks per hour. Try again later.");
   if (!res.ok) throw new Error(`Catalogue request failed (${res.status})`);
   const items = (await res.json()) as any[];
   return items
@@ -136,6 +140,7 @@ async function refreshRemote() {
     };
     lastError = null;
     lastChecked = Date.now();
+    settings.set(LAST_KEY, lastChecked).catch(() => {});
   } catch (error: any) {
     lastError = error?.message ?? String(error);
     logit("📚 Model Library: could not load catalogue: ", lastError);
@@ -292,6 +297,11 @@ async function updateInstalled(): Promise<number> {
 export function registerModelLibrary() {
   ipcMain.handle(ELECTRON_COMMANDS.LIBRARY_GET, async (_e, refresh?: boolean) => {
     if (refresh) await refreshRemote();
+    else if (!remote && !busy)
+      // the start-up check may have been skipped: fill the page in the background
+      refreshRemote().then(async () =>
+        getMainWindow()?.webContents.send(ELECTRON_COMMANDS.LIBRARY_CHANGED, await getState()),
+      );
     return getState();
   });
   ipcMain.handle(ELECTRON_COMMANDS.LIBRARY_DOWNLOAD, (_e, id: string) =>
@@ -325,6 +335,8 @@ export function registerModelLibrary() {
       if ((await settings.get(AUTO_KEY)) === false) return;
       // Pick up models downloaded earlier even if no custom folder was chosen.
       if (!savedCustomModelsPath) announce(defaultDir());
+      const last = Number(await settings.get(LAST_KEY)) || 0;
+      if (Date.now() - last < AUTO_EVERY && Date.now() >= last) return;
       const state = await withLock(async () => {
         await updateInstalled();
       });

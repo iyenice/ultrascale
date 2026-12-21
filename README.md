@@ -6,7 +6,7 @@ A portable Windows app for AI image upscaling, with face restoration.
 - **Face restoration:** GFPGAN 1.4 or CodeFormer on ONNX Runtime. It runs on the graphics card through DirectML and moves to the processor if the card fails. Faces are found with YOLOv8-face, including small faces in group photos.
 - **Workflow:** queue with per-file progress, presets, crop, "Run the model twice", watch folder and Explorer right-click.
 - **Viewer:** split, side-by-side or single view, with smooth zoom on very large images.
-- **Input:** PNG, JPG, WEBP, AVIF, BMP and TIFF. **Output:** PNG, JPG, WEBP and AVIF.
+- **Input:** JPG, HEIC, PNG, WEBP, AVIF, BMP and TIFF. Phone photos keep their colours and orientation. **Output:** PNG, JPG, WEBP and AVIF.
 - **Portable:** settings, logs and downloaded models live in a `data` folder beside `UltraScale.exe`. Nothing is written to AppData.
 
 ## Download

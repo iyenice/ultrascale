@@ -1,7 +1,7 @@
 {
   "name": "ultrascale",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "productName": "UltraScale",
   "description": "Portable Windows AI image upscaler with face restoration",
   "author": {
@@ -29,7 +29,9 @@
     "asarUnpack": [
       "**/node_modules/sharp/**/*",
       "**/node_modules/@img/**/*",
-      "**/node_modules/onnxruntime-node/**/*"
+      "**/node_modules/onnxruntime-node/**/*",
+      "**/node_modules/exiftool-vendored.exe/**/*",
+      "**/node_modules/exiftool-vendored.pl/**/*"
     ],
     "extraFiles": [
       {
@@ -70,7 +72,12 @@
     ],
     "files": [
       "export",
-      "renderer/out"
+      "renderer/out",
+      "!**/node_modules/libheif-js/libheif/**",
+      "!**/node_modules/libheif-js/libheif-wasm/*.mjs",
+      "!**/node_modules/libheif-js/libheif-wasm/libheif.js",
+      "!**/node_modules/libheif-js/libheif-wasm/libheif.wasm",
+      "!**/node_modules/libheif-js/libheif-wasm/*.d.ts"
     ],
     "win": {
       "target": [
@@ -90,7 +97,13 @@
         "!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
         "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
         "!**/node_modules/@img/sharp-libvips-linux*/**",
-        "!**/node_modules/@img/sharp-linux*/**"
+        "!**/node_modules/@img/sharp-linux*/**",
+        "!**/node_modules/libheif-js/libheif/**",
+        "!**/node_modules/libheif-js/libheif-wasm/*.mjs",
+        "!**/node_modules/libheif-js/libheif-wasm/libheif.js",
+        "!**/node_modules/libheif-js/libheif-wasm/libheif.wasm",
+        "!**/node_modules/libheif-js/libheif-wasm/*.d.ts",
+        "!**/node_modules/exiftool-vendored.pl/**"
       ]
     },
     "artifactName": "${productName}-${version}-${os}.${ext}",
@@ -118,8 +131,8 @@
     "clsx": "^2.1.1",
     "cross-env": "^7.0.3",
     "daisyui": "^4.12.23",
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "jotai": "^2.11.0",
     "lucide-react": "^0.469.0",
     "next": "^15.2.4",
@@ -144,6 +157,7 @@
     "electron-next": "^3.1.5",
     "electron-settings": "^4.0.4",
     "exiftool-vendored": "^29.3.0",
+    "libheif-js": "^1.23.7",
     "onnxruntime-node": "^1.31.1",
     "sharp": "^0.35.6"
   }

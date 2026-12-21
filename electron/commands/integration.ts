@@ -11,8 +11,8 @@ import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 import { getMainWindow } from "../main-window";
 import logit from "../utils/logit";
 
-const IMAGE = /\.(png|jpe?g|jfif|webp|avif|bmp|tiff?)$/i;
-const EXTENSIONS = [".png", ".jpg", ".jpeg", ".jfif", ".webp", ".avif", ".bmp", ".tif", ".tiff"];
+const IMAGE = /\.(png|jpe?g|jfif|webp|avif|heic|heif|hif|bmp|tiff?)$/i;
+const EXTENSIONS = [".png", ".jpg", ".jpeg", ".jfif", ".webp", ".avif", ".heic", ".heif", ".hif", ".bmp", ".tif", ".tiff"];
 const KEY = (ext: string) =>
   `HKCU\\Software\\Classes\\SystemFileAssociations\\${ext}\\shell\\UltraScale`;
 

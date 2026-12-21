@@ -104,6 +104,8 @@ async function install(id: EngineId) {
   const res = await net.fetch(`${API}/${def.repo}/releases/latest`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "UltraScale" },
   });
+  if (res.status === 403 || res.status === 429)
+    throw new Error("GitHub allows a limited number of checks per hour. Try again later.");
   if (!res.ok) throw new Error(`Could not read the release list (${res.status})`);
   const release = (await res.json()) as any;
   const asset = (release.assets ?? []).find(
