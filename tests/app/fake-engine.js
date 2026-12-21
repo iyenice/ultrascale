@@ -50,7 +50,9 @@ process.on("SIGTERM", () => {
   const scale = Number(arg("-s") ?? (/x2|2x/i.test(arg("-n")) ? 2 : /x3|3x/i.test(arg("-n")) ? 3 : 4));
   const width = arg("-w") ? Number(arg("-w")) : image.width * scale;
   // like the real engine: pixels only, no rotation tag and no colour profile
-  await sharp(input).resize(width, null, { kernel: "nearest" }).toFormat(arg("-f") ?? "png").toFile(output);
+  const { data, info } = await sharp(input).keepIccProfile().raw().toBuffer({ resolveWithObject: true });
+  const raw = { width: info.width, height: info.height, channels: info.channels };
+  await sharp(data, { raw }).resize(width, null, { kernel: "nearest" }).toFormat(arg("-f") ?? "png").toFile(output);
   note({ event: "end" });
   process.exit(0);
 })();

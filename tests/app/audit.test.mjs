@@ -121,13 +121,15 @@ test("starting again right after Stop is not failed by the old run", async () =>
 });
 
 test("Stop while a photo is being prepared does not start the engine", async () => {
-  const a = photo("a.tif");
-  await picture(a, { w: 9000, h: 7000 });
+  const a = await picture(photo("a.png"));
   await app.start();
   await app.settings({ selectedModelId: MODEL });
   await app.open(a);
+  // a large photo from a slow drive
+  await app.mainJs(`electron.ipcMain.removeHandler("Workspace: Prepare Input");
+    electron.ipcMain.handle("Workspace: Prepare Input", (_e, file) => new Promise((r) => setTimeout(() => r(file), 1500)))`);
   await app.click("^Upscale image$");
-  await wait(60);
+  await wait(300);
   await app.click("^Stop$");
   await until(async () => !(await app.running()), "Stop", 40000);
   await wait(500);
