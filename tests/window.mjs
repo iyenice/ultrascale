@@ -78,6 +78,12 @@ try {
     await until(() => js(`document.querySelector("img.object-contain")?.naturalWidth===${photos[i] === heic ? 640 : 320}`), `the preview of ${photos[i]}`, 20000);
     console.log("shown:", photos[i]);
   }
+  // what the engine gets from the HEIC: stored as Display P3 100,199,90, about 46,203,73 in sRGB
+  const ready = await js(`window.electron.invoke("Workspace: Prepare Input", { path: ${JSON.stringify(heic)} })`);
+  const { data } = await sharp(ready).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const colour = [...data.subarray(3 * 1000, 3 * 1000 + 3)];
+  assert.ok([46, 203, 73].every((v, i) => Math.abs(v - colour[i]) < 6), `HEIC colours: ${colour}`);
+  console.log("HEIC colours:", colour.join());
   await until(() => js(`[...document.querySelectorAll("button.group img")].every(i=>i.src.startsWith("data:"))`), "the small pictures");
   await click("Models");
   await until(() => js(`[...document.querySelectorAll("img")].filter(i=>/model-comparison/.test(i.src)&&i.naturalWidth>0).length>=14`), "the model pictures");
