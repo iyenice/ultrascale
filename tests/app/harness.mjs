@@ -210,7 +210,8 @@ export class App {
   }
   async upscale(ms = 30000) {
     await this.click("^Upscale (image|again|\\d+ images)");
-    await wait(150);
+    // a slow machine needs a moment to show that it has begun; very short runs are never seen
+    await until(() => this.running(), "the start", 1500).catch(() => {});
     await until(async () => !(await this.running()), "the queue to finish", ms);
     await wait(150);
   }

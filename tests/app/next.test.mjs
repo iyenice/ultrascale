@@ -263,6 +263,7 @@ test("a HEIC that names Display P3 only by number keeps its colours", async () =
   await app.settings({ selectedModelId: MODEL });
   await app.open(photo("c.heic"));
   await app.upscale(60000);
+  assert.equal(app.outputs().length, 1, `${await app.items()}\n${app.output.slice(-1500)}`);
   const { rgb } = await look(photo(app.outputs()[0]));
   assert.ok([46, 203, 73].every((v, i) => Math.abs(v - rgb[i]) < 6), `${rgb}`);
 });
