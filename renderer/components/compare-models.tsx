@@ -50,6 +50,7 @@ const CompareModels = ({
   const [progress, setProgress] = useState({ index: 0, total: 0, model: "" });
   const [results, setResults] = useState<Result[]>([]);
   const [cropUrl, setCropUrl] = useState("");
+  const [problem, setProblem] = useState("");
   const stageRef = useRef(stage);
   stageRef.current = stage;
   const src = fileUrl(imagePath);
@@ -91,6 +92,7 @@ const CompareModels = ({
     );
 
   const run = async () => {
+    setProblem("");
     setStage("running");
     setProgress({ index: 0, total: picked.length, model: picked[0] });
     const answer = await window.electron.invoke(ELECTRON_COMMANDS.COMPARE_MODELS, {
@@ -103,7 +105,10 @@ const CompareModels = ({
       tileSize,
       ttaMode,
     }).catch(() => null);
-    if (!answer) return setStage("setup");
+    if (!answer) {
+      setProblem("The photo could not be read. It may have been moved or deleted.");
+      return setStage("setup");
+    }
     if (answer?.cancelled) return;
     setCropUrl(answer?.crop ? fileUrl(answer.crop) : "");
     setResults(answer?.results ?? []);
@@ -198,6 +203,7 @@ const CompareModels = ({
                   );
                 })}
               </div>
+              {problem && <p className="text-sm text-error">{problem}</p>}
               <PrimaryButton
                 className="h-11"
                 disabled={picked.length < 2 || !natural.w}

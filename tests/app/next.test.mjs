@@ -95,7 +95,10 @@ test("models can be compared on a detail of the photo", async () => {
   await app.start();
   await app.open(a);
   await app.click("^Compare models on this image$");
-  await until(() => app.click("^Compare 4 models$").then(() => true), "the dialog");
+  const ready = () =>
+    app.js(`[...document.querySelectorAll("button")].some(b=>/^Compare 4 models/.test(b.textContent)&&!b.disabled)`);
+  await until(ready, "the dialog");
+  await app.click("^Compare 4 models$");
   await until(async () => /Try another detail/.test(await app.text()), "the results");
   assert.equal(await app.js(`[...document.querySelectorAll("figure img")].filter(i=>i.naturalWidth===1024).length`), 4);
   assert.equal(await app.js(`document.querySelector("figure img").naturalWidth`), 256, "the original beside them");
@@ -262,4 +265,18 @@ test("a HEIC that names Display P3 only by number keeps its colours", async () =
   await app.upscale(60000);
   const { rgb } = await look(photo(app.outputs()[0]));
   assert.ok([46, 203, 73].every((v, i) => Math.abs(v - rgb[i]) < 6), `${rgb}`);
+});
+
+test("a comparison that cannot start says why", async () => {
+  const a = await picture(photo("a.png"), { w: 300, h: 300 });
+  await app.start();
+  await app.open(a);
+  await app.click("^Compare models on this image$");
+  await until(
+    () => app.js(`[...document.querySelectorAll("button")].some(b=>/^Compare 4 models/.test(b.textContent)&&!b.disabled)`),
+    "the dialog",
+  );
+  fs.rmSync(a);
+  await app.click("^Compare 4 models$");
+  await until(async () => /could not be read/.test(await app.text()), "the reason", 5000);
 });
