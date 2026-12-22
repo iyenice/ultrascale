@@ -25,6 +25,8 @@ import useSystemInfo from "@/components/hooks/use-system-info";
 import useAppVersion from "@/components/hooks/use-app-version";
 import {
   Card,
+  Choice,
+  Field,
   fieldClass,
   GhostButton,
   Row,
@@ -92,7 +94,11 @@ const SettingsPage = () => {
   const [watch, setWatch] = useState({ folder: "", enabled: false, missing: false });
   const [gpus, setGpus] = useState<GpuEntry[]>([]);
 
+  /** null while the engine is being asked */
+  const [cards, setCards] = useState<{ index: number; name: string }[] | null>(null);
+
   useEffect(() => {
+    window.electron.invoke(ELECTRON_COMMANDS.GET_ENGINE_CARDS).then(setCards);
     window.electron.invoke(ELECTRON_COMMANDS.CONTEXT_MENU_GET).then(setMenu);
     window.electron.invoke(ELECTRON_COMMANDS.WATCH_GET).then(setWatch);
     window.electron
@@ -138,7 +144,7 @@ const SettingsPage = () => {
                 : "PNG is lossless. Switch to JPG or WEBP to compress."
             }
           >
-            <input
+            <Field
               type="range"
               min={0}
               max={100}
@@ -176,24 +182,36 @@ const SettingsPage = () => {
           <Row
             title="Graphics card"
             description={
-              gpus.length > 1
-                ? `Auto lets the upscaler choose. Or enter an index (e.g. 0,1 for both): ${gpus.map((g) => `${g.index} = ${g.name}`).join(", ")}.`
-                : "Auto lets the upscaler choose. Or pick a specific card (use 0,1 for several)."
+              cards === null
+                ? "Asking the upscaler which cards it can use…"
+                : "Auto lets the upscaler choose, normally the fastest card."
             }
           >
-            <input
-              type="text"
-              placeholder="Auto"
+            <Choice
               value={gpuId}
               onChange={(e) => setGpuId(e.target.value)}
-              className={`${fieldClass} w-24`}
-            />
+              className={`${fieldClass} max-w-[260px]`}
+            >
+              <option value="">Auto</option>
+              {(cards ?? []).map((card) => (
+                <option key={card.index} value={String(card.index)}>
+                  {card.name}
+                </option>
+              ))}
+              {(cards ?? []).length > 1 && (
+                <option value={cards!.map((c) => c.index).join(",")}>All cards together</option>
+              )}
+              {gpuId && !(cards ?? []).some((c) => String(c.index) === gpuId) &&
+                gpuId !== (cards ?? []).map((c) => c.index).join(",") && (
+                  <option value={gpuId}>Card {gpuId}{cards ? " (not found)" : ""}</option>
+                )}
+            </Choice>
           </Row>
           <Row
             title="Tile size"
-            description="Smaller tiles use less video memory and take longer. Empty means automatic."
+            description="Smaller tiles use less video memory and take longer. 32 or more; empty means automatic."
           >
-            <input
+            <Field
               type="number"
               min={0}
               placeholder="Auto"
@@ -229,7 +247,7 @@ const SettingsPage = () => {
               title="Face restoration GPU"
               description="Auto prefers your dedicated graphics card (NVIDIA or AMD) over integrated graphics."
             >
-              <select
+              <Choice
                 value={String(faceGpuId)}
                 onChange={(e) => setFaceGpuId(Number(e.target.value))}
                 className={`${fieldClass} max-w-[260px]`}
@@ -240,7 +258,7 @@ const SettingsPage = () => {
                     {g.index}: {fmtGpu(g)}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </Row>
           )}
           <Row

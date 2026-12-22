@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { useAtom } from "jotai";
+import { ELECTRON_COMMANDS } from "@common/electron-commands";
 import { activeTabAtom, AppTab } from "@/atoms/user-settings-atom";
 import LogoSVG from "@/components/icons/logo-svg";
 import { cn } from "@/lib/utils";
@@ -11,6 +13,10 @@ const TABS: { id: AppTab; label: string }[] = [
 
 const TopBar = () => {
   const [activeTab, setActiveTab] = useAtom(activeTabAtom);
+  const [newer, setNewer] = useState<string | null>(null);
+  useEffect(() => {
+    window.electron.invoke(ELECTRON_COMMANDS.UPDATE_CHECK).then(setNewer).catch(() => {});
+  }, []);
   const select = (tab: AppTab) => setActiveTab(tab);
 
   return (
@@ -35,6 +41,14 @@ const TopBar = () => {
           </button>
         ))}
       </nav>
+      {newer && (
+        <button
+          className="app-no-drag ml-auto text-xs text-accent hover:underline"
+          onClick={() => window.electron.send(ELECTRON_COMMANDS.UPDATE_OPEN, null)}
+        >
+          Version {newer} is available
+        </button>
+      )}
     </header>
   );
 };

@@ -25,6 +25,11 @@ process.on("SIGTERM", () => {
 
 (async () => {
   note({ event: "start", args: process.argv.slice(2) });
+  // like the real one: every card it can use, in its own order
+  (plan.cards ?? ["Test Card"]).forEach((name, i) => {
+    console.error(`[${i} ${name}]  queueC=0[1]  queueG=0[1]  queueT=0[1]`);
+    console.error(`[${i} ${name}]  bugsbn1=0  bugbilz=0  bugcopc=0  bugihfa=0`);
+  });
   const input = arg("-i");
   const output = arg("-o");
   if (!fs.existsSync(`${arg("-m")}/${arg("-n")}.param`)) {

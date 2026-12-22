@@ -14,7 +14,9 @@ import {
   addAndRun,
   addPaths,
   clearFinished,
+  clearAll,
   removeItem,
+  restoreList,
   retryFailed,
   runQueue,
   updateItem,
@@ -49,9 +51,10 @@ const Workspace = () => {
 
   useEffect(() => {
     window.electron.invoke(ELECTRON_COMMANDS.ENGINES_GET).then(setEngines);
-    window.electron.invoke(ELECTRON_COMMANDS.LAUNCH_PATHS).then(
-      (paths: string[]) => paths?.length && addPaths(paths),
-    );
+    restoreList()
+      .catch(() => {})
+      .then(() => window.electron.invoke(ELECTRON_COMMANDS.LAUNCH_PATHS))
+      .then((paths: string[]) => paths?.length && addPaths(paths));
     const offOpen = window.electron.on(ELECTRON_COMMANDS.OPEN_PATHS, (_, paths: string[]) =>
       addPaths(paths),
     );
@@ -97,20 +100,28 @@ const Workspace = () => {
 
   useEffect(() => {
     wireRunner();
-    const onPaste = (e: ClipboardEvent) => {
-      const file = e.clipboardData?.files?.[0];
-      if (!file || !file.type.startsWith("image/")) return;
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64 = String(reader.result).split(",")[1];
-        const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
-        const path = await window.electron.invoke(ELECTRON_COMMANDS.SAVE_TEMP_IMAGE, {
-          base64,
-          name: `pasted-${Date.now()}.${ext}`,
-        });
-        addPaths([path]);
-      };
-      reader.readAsDataURL(file);
+    const onPaste = async (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length === 0) return;
+      const now = Date.now();
+      const paths = await Promise.all(
+        files.map(async (file, i): Promise<string[]> => {
+          // files copied in Explorer are used where they are
+          const real = window.electron.getPathForFile(file);
+          if (real) return window.electron.invoke(ELECTRON_COMMANDS.EXPAND_PATHS, [real]);
+          if (!file.type.startsWith("image/")) return [];
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(",")[1]);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          });
+          const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+          const name = `pasted-${now}${i ? `-${i + 1}` : ""}.${ext}`;
+          return [await window.electron.invoke(ELECTRON_COMMANDS.SAVE_TEMP_IMAGE, { base64, name })];
+        }),
+      );
+      if (paths.flat().length > 0) addPaths(paths.flat());
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -338,6 +349,8 @@ const Workspace = () => {
               <button
                 key={item.id}
                 title={item.note ? `${item.name}: ${item.note}` : item.name}
+                aria-label={`${item.name}, ${item.status}`}
+                aria-current={item.id === activeId}
                 onClick={() => setActiveId(item.id)}
                 className={cn(
                   "group relative h-[66px] w-[88px] shrink-0 overflow-hidden rounded-lg border-2 bg-base-200",
@@ -417,7 +430,7 @@ const Workspace = () => {
             >
               <FolderOpen className="h-5 w-5" />
             </button>
-            {!running && (queue.some((i) => i.status === "failed") || queue.some((i) => i.status === "done")) && (
+            {!running && queue.length > 1 && (
               <div className="ml-1 flex shrink-0 flex-col gap-1 border-l border-neutral/60 pl-2">
                 {queue.some((i) => i.status === "failed") && (
                   <button
@@ -435,6 +448,12 @@ const Workspace = () => {
                     Clear done
                   </button>
                 )}
+                <button
+                  onClick={clearAll}
+                  className="whitespace-nowrap rounded-md px-2 py-1 text-xs text-base-content/60 hover:bg-base-200 hover:text-base-content"
+                >
+                  Clear all
+                </button>
               </div>
             )}
           </div>

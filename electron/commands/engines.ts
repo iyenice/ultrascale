@@ -116,7 +116,9 @@ async function install(id: EngineId) {
 
   const zipFile = path.join(root(), `${id}.zip`);
   let sent = 0;
-  const received = await download(asset.browser_download_url, zipFile, (_chunk, received) => {
+  const hash = crypto.createHash("sha256");
+  const received = await download(asset.browser_download_url, zipFile, (chunk, received) => {
+    hash.update(chunk);
     if (Date.now() - sent < 200) return;
     sent = Date.now();
     progress({ id, received, total: asset.size });
@@ -124,6 +126,9 @@ async function install(id: EngineId) {
   const target = dirOf(id);
   try {
     if (asset.size && received !== asset.size) throw new Error("The download was incomplete.");
+    // GitHub publishes a checksum for newer uploads
+    if (asset.digest?.startsWith("sha256:") && asset.digest.slice(7) !== hash.digest("hex"))
+      throw new Error("The download did not match its checksum.");
     fs.rmSync(target, { recursive: true, force: true });
     fs.mkdirSync(target, { recursive: true });
     new AdmZip(zipFile).extractAllTo(target, true);
@@ -194,25 +199,25 @@ const quality = (compression: number, fallback: number) =>
   compression > 0 ? Math.max(1, 100 - compression) : fallback;
 
 async function writeAs(image: any, file: string, format: string, compression: number) {
-  if (format === "jpg") return image.jpeg({ quality: quality(compression, 95) }).toFile(file);
+  if (format === "jpg") return image.jpeg({ quality: quality(compression, 95), mozjpeg: true }).toFile(file);
   if (format === "webp") return image.webp({ quality: quality(compression, 95) }).toFile(file);
   if (format === "avif") return image.avif({ quality: quality(compression, 80) }).toFile(file);
   return image.png().toFile(file);
 }
 
-/** Turn a finished PNG into AVIF or JPEG XL. Returns false when stopped. */
+/** PNG copies that show JPEG XL results in the window. Only the latest stay. */
+const previews: string[] = [];
+
+/** Turn a finished PNG into the wanted format. Returns false when stopped. */
 async function convertOutput(payload: {
   input: string;
   work: string;
-  format: "avif" | "jxl";
+  format: "avif" | "jxl" | "jpg" | "webp";
   compression: number;
 }) {
-  if (payload.format === "avif") {
-    const sharp = require("sharp");
-    await sharp(payload.input, { limitInputPixels: false })
-      .keepMetadata()
-      .avif({ quality: quality(payload.compression, 80) })
-      .toFile(payload.work);
+  if (payload.format !== "jxl") {
+    const image = require("sharp")(payload.input, { limitInputPixels: false }).keepMetadata();
+    await writeAs(image, payload.work, payload.format, payload.compression);
     fs.rmSync(payload.input, { force: true }); // the full-size PNG is no longer needed
     return true;
   }
@@ -226,6 +231,8 @@ async function convertOutput(payload: {
   if (run.stopped) return false;
   if (run.code !== 0 || !fs.existsSync(payload.work))
     throw new Error(run.text.slice(-300).trim() || `cjxl stopped with code ${run.code}`);
+  previews.push(payload.input);
+  while (previews.length > 8) fs.rmSync(previews.shift()!, { force: true });
   return true;
 }
 

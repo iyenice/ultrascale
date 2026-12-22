@@ -32,9 +32,18 @@ import { ImageFormat } from "@/lib/valid-formats";
 import ModelPicker from "@/components/model-picker";
 import CompareModels from "@/components/compare-models";
 import { fieldClass, Segmented, Toggle } from "@/components/ui-kit";
-import { runQueue, stopQueue, updateItem } from "./runner";
+import { estimate, runQueue, stopQueue, updateItem } from "./runner";
+import { faceModelAtom } from "@/atoms/queue-atom";
+import { ttaModeAtom } from "@/atoms/user-settings-atom";
 
 const label = "text-xs font-semibold tracking-[0.08em] text-base-content/60";
+
+const inWords = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 90) return `${s} s`;
+  const m = Math.round(s / 60);
+  return m < 90 ? `${m} min` : `${(m / 60).toFixed(1)} hours`;
+};
 
 const ControlPanel = () => {
   const queue = useAtomValue(queueAtom);
@@ -115,6 +124,11 @@ const ControlPanel = () => {
     setPresetName(name);
     setNaming(null);
   };
+
+  // read here so that a change of these also refreshes the estimate
+  useAtomValue(faceModelAtom);
+  useAtomValue(ttaModeAtom);
+  const expected = running ? null : estimate(todo);
 
   const start = () => {
     if (todo.length > 0) return runQueue();
@@ -374,6 +388,9 @@ const ControlPanel = () => {
             {done} of {queue.length} finished
             {queue.some((item) => item.status === "failed") ? ", some failed" : ""}
           </p>
+        )}
+        {expected !== null && (
+          <p className="text-xs tabular-nums text-base-content/55">About {inWords(expected)} on this PC</p>
         )}
         {running ? (
           <button

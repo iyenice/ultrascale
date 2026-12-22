@@ -6,7 +6,7 @@ import { ELECTRON_COMMANDS } from "@common/electron-commands";
 import { appStore } from "@/atoms/store";
 import { logAtom } from "@/atoms/log-atom";
 import { UpscaleJob } from "@common/types/types";
-import { faceSpeed, learn, loadSpeedMs, makePlan, StepId, Tracker } from "./progress";
+import { faceSpeed, learn, learnModel, loadSpeedMs, makePlan, modelKnown, StepId, Tracker } from "./progress";
 import {
   faceDetailedAtom,
   faceDeviceAtom,
@@ -149,6 +149,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   const scale = get(scaleAtom);
   const factor = parseInt(scale) || 4;
   const compression = get(compressionAtom);
+  const tile = get(tileSizeAtom) ? Math.max(32, get(tileSizeAtom)!) : null; // the engine's smallest
   const started = Date.now();
   const faceModel = get(faceModelAtom);
   const face = {
@@ -166,9 +167,12 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
   const passes = (twice ? 2 : 1) * (get(ttaModeAtom) ? 8 : 1);
 
   // AVIF and JPEG XL are made from a PNG that is first written to the temp
-  // folder (the drawn-art engines can write AVIF directly).
-  const viaTemp = extra === "jxl" || (extra === "avif" && !engine);
-  const format = extra ? (viaTemp ? "png" : extra) : get(saveImageAsAtom);
+  // folder (the drawn-art engines can write AVIF directly). So are JPG and
+  // WEBP with faces: otherwise they would lose quality twice.
+  const wanted = extra || get(saveImageAsAtom);
+  const viaTemp =
+    extra === "jxl" || (extra === "avif" && !engine) || (faceModel !== "off" && wanted !== "png");
+  const format = viaTemp ? "png" : wanted;
   const plan = async (withFaces: boolean, again = redo || get(overwriteAtom)): Promise<Plan> => {
     const made: Plan = await invoke(ELECTRON_COMMANDS.PLAN_RESULT, {
       source: item.path,
@@ -180,16 +184,16 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
         (twice ? "twice_" : "") +
         (engine ?? model) +
         (withFaces ? `_${faceModel}` : ""),
-      ext: extra || format,
+      ext: wanted,
       settings: {
         model,
         size: customWidth || scale,
         twice,
         crop: item.crop,
         tta: get(ttaModeAtom),
-        tile: get(tileSizeAtom),
+        tile,
         noise: engine ? get(noiseAtom) : undefined,
-        quality: extra || format !== "png" ? compression : undefined,
+        quality: wanted !== "png" ? compression : undefined,
         metadata: get(copyMetadataAtom),
         face: withFaces ? face : undefined,
       },
@@ -229,7 +233,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     faceLoad = !(state?.status === "ready" && state?.model === faceModel);
   }
   tracker = new Tracker(
-    makePlan({ outMP, passes, faces: faceModel !== "off", faceLoad, save: viaTemp }),
+    makePlan({ model, outMP, passes, faces: faceModel !== "off", faceLoad, save: viaTemp }),
   );
   faceTotal = 0;
   faceIndex = 0;
@@ -303,7 +307,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       format,
       compression: String(compression),
       gpuId: gpuId || null,
-      tileSize: get(tileSizeAtom),
+      tileSize: tile,
       ttaMode: get(ttaModeAtom),
       noise: get(noiseAtom),
     };
@@ -311,6 +315,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     goOn();
     if (!made.ok) throw new Ended(false, made.error || "The engine stopped with an error.");
     learn("upscaleMsPerMP", (Date.now() - upscaleStarted) / (outMP * passes));
+    learnModel(model, (Date.now() - upscaleStarted) / (outMP * passes));
 
     let note: string | undefined;
     if (faceModel !== "off") {
@@ -350,7 +355,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       const saved = await invoke(ELECTRON_COMMANDS.CONVERT_OUTPUT, {
         input: picture,
         work: result.work,
-        format: extra,
+        format: wanted,
         compression,
       });
       goOn();
@@ -512,6 +517,72 @@ export function addAndRun(paths: string[]) {
 function drainAuto() {
   if (get(runningAtom) || autoIds.length === 0) return;
   runQueue(autoIds.splice(0));
+}
+
+/** Milliseconds the given photos should take, or null while that is unknown. */
+export function estimate(items: QueueItem[]): number | null {
+  const model = get(selectedModelIdAtom);
+  if (items.length === 0 || !modelKnown(model) || items.some((i) => !i.width || !i.height)) return null;
+  const twice = !model.startsWith("engine:") && get(doubleUpscaleAtom);
+  const factor = parseInt(get(scaleAtom)) || 4;
+  const fixed = get(useCustomWidthAtom) ? get(customWidthAtom) : 0;
+  const faces = get(faceModelAtom) !== "off";
+  const wanted = get(extraFormatAtom) || get(saveImageAsAtom);
+  return items.reduce((sum, item) => {
+    const w = item.width! * (item.crop?.w ?? 1);
+    const h = item.height! * (item.crop?.h ?? 1);
+    const outW = fixed || w * factor * (twice ? factor : 1);
+    const steps = makePlan({
+      model,
+      outMP: (outW * outW * h) / w / 1e6,
+      passes: (twice ? 2 : 1) * (get(ttaModeAtom) ? 8 : 1),
+      faces,
+      save: wanted !== "png" && (faces || wanted === "avif" || wanted === "jxl"),
+    });
+    return sum + steps.reduce((ms, step) => ms + step.expectedMs, 0);
+  }, 0);
+}
+
+export function clearAll() {
+  appStore.set(queueAtom, []);
+  appStore.set(activeIdAtom, "");
+}
+
+/** Photos that were not finished are kept, so closing the app loses no list. */
+const LIST = "unfinishedPhotos";
+type Kept = { path: string; crop?: QueueItem["crop"] };
+export async function restoreList() {
+  let kept: Kept[] = [];
+  try {
+    kept = JSON.parse(localStorage.getItem(LIST) ?? "[]");
+  } catch {}
+  // Should one of them crash the window, the next start must not open it again.
+  localStorage.removeItem(LIST);
+  if (kept.length > 0) {
+    const there: string[] = await invoke(ELECTRON_COMMANDS.EXPAND_PATHS, kept.map((k) => k.path));
+    addPaths(there);
+    get(queueAtom).forEach((item) => {
+      const crop = kept.find((k) => k.path === item.path)?.crop;
+      if (crop) patch(item.id, { crop });
+    });
+  }
+  let last = "";
+  let settled = false;
+  const save = () => {
+    if (!settled) return;
+    // this runs on every progress step, so only real changes are written
+    const now = JSON.stringify(
+      get(queueAtom).filter((i) => i.status !== "done").map(({ path, crop }): Kept => ({ path, crop })),
+    );
+    if (now !== last) localStorage.setItem(LIST, (last = now));
+  };
+  const begin = () => {
+    settled = true;
+    save();
+  };
+  appStore.sub(queueAtom, save);
+  setTimeout(begin, 3000);
+  window.addEventListener("beforeunload", begin);
 }
 
 export function removeItem(id: string) {

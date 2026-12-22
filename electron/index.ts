@@ -19,6 +19,7 @@ import { registerWorkspace } from "./commands/workspace";
 import { registerFaceRestore } from "./commands/face-restore";
 import { registerEngines } from "./commands/engines";
 import { imageArgs, openPaths, registerIntegration } from "./commands/integration";
+import { registerUpdateCheck } from "./commands/update-check";
 import { stopJobs } from "./utils/jobs";
 import path from "path";
 
@@ -109,10 +110,11 @@ registerWorkspace();
 registerFaceRestore();
 registerEngines();
 registerIntegration();
+registerUpdateCheck();
 
 // The "complete" query starts a slow hardware probe that can make the screen
 // flicker on Windows, so only the basic one is used, once per run.
-ipcMain.handle("get-gpu-info", async () => {
+ipcMain.handle(ELECTRON_COMMANDS.GET_GPU_INFO, async () => {
   try {
     return await getBasicGpuInfo();
   } catch (error) {
@@ -123,4 +125,4 @@ ipcMain.handle("get-gpu-info", async () => {
 
 ipcMain.handle(ELECTRON_COMMANDS.GET_GPUS, () => getDetectedGpus());
 
-ipcMain.handle("get-app-version", () => app.getVersion());
+ipcMain.handle(ELECTRON_COMMANDS.GET_VERSION, () => app.getVersion());

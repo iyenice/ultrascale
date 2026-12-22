@@ -121,6 +121,7 @@ export class App {
       ULTRASCALE_TEST_LIBRARY_URL: "http://127.0.0.1:9/none",
       ULTRASCALE_TEST_BUILTIN_URL: "http://127.0.0.1:9/none",
       ULTRASCALE_TEST_RELEASES_URL: "http://127.0.0.1:9/none",
+      ULTRASCALE_TEST_UPDATE_URL: "http://127.0.0.1:9/none",
       ULTRASCALE_TEST_FACE_URL: "http://127.0.0.1:9/none",
     };
   }
@@ -137,7 +138,8 @@ export class App {
         .trim()
         .split("\n")
         .map((l) => JSON.parse(l))
-        .filter((l) => l.event === event);
+        // Settings asks the engine for its graphics cards; that is no upscale
+        .filter((l) => l.event === event && !l.args?.[1].includes("cards-in-"));
     } catch {
       return [];
     }

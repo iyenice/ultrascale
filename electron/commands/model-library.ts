@@ -245,13 +245,14 @@ async function downloadModel(id: string) {
 }
 
 /** Re-download any installed file whose upstream copy changed. Returns the count. */
-async function updateInstalled(): Promise<number> {
+async function updateInstalled(automatic = false): Promise<number> {
   await refreshRemote();
   if (!remote) return 0;
   const cache = readCache();
   let updated = 0;
   const jobs: [RemoteFile[], string][] = [
-    [remote.library, libraryDir()],
+    // In a folder of the user's own, a file with the same name can be his work.
+    [automatic && libraryDir() !== defaultDir() ? [] : remote.library, libraryDir()],
     [remote.builtin, modelsPath],
   ];
   for (const [files, dir] of jobs) {
@@ -312,7 +313,7 @@ export function registerModelLibrary() {
       const last = Number(await settings.get(LAST_KEY)) || 0;
       if (Date.now() - last < AUTO_EVERY && Date.now() >= last) return;
       const state = await withLock(async () => {
-        await updateInstalled();
+        await updateInstalled(true);
       });
       send(ELECTRON_COMMANDS.LIBRARY_CHANGED, state);
     }, 8000);

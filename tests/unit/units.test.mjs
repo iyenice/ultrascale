@@ -138,6 +138,21 @@ test("every model in the catalogue gets its right native scale", () => {
   for (const id of ids) assert.equal(getModelScale(id), want[id] ?? "4", id);
 });
 
+test("versions are compared as numbers", () => {
+  const { isNewer } = require("../../export/common/is-newer.js");
+  assert.equal(isNewer("1.10.0", "1.9.2"), true);
+  assert.equal(isNewer("1.4.0", "1.4.0"), false);
+  assert.equal(isNewer("1.1.0", "1.4.0"), false);
+  assert.equal(isNewer("2.0.0-beta", "1.4.0"), false);
+  assert.equal(isNewer("", "1.4.0"), false);
+});
+
+test("results: more than the engine can save is refused", (t) => {
+  const { ask } = place(t);
+  assert.throws(() => ask({ width: 27000, height: 27000 }), /729 megapixels/); // measured: fails
+  assert.equal(ask({ width: 26000, height: 26000 }).done, false); // measured: works
+});
+
 const node = (code, options) => runProgram(process.execPath, ["-e", code], { group: "t", ...options });
 test("jobs: exit code, text and failure lines", async () => {
   const ok = await node(`console.error("10.00%");console.error("hello")`);

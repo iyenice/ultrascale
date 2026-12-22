@@ -3,6 +3,8 @@ import { getPlatform } from "./utils/get-device-specs";
 import { join } from "path";
 import electronIsDev from "electron-is-dev";
 import { format } from "url";
+import log from "electron-log";
+import { stopJobs } from "./utils/jobs";
 
 let mainWindow: BrowserWindow | undefined;
 
@@ -19,9 +21,7 @@ const createMainWindow = () => {
     show: false,
     backgroundColor: "#0B0F14",
     webPreferences: {
-      nodeIntegration: true,
-      nodeIntegrationInWorker: true,
-      webSecurity: false,
+      sandbox: false, // the preload script reads the processor name
       preload: join(__dirname, "preload.js"),
     },
     titleBarStyle: getPlatform() === "mac" ? "hiddenInset" : "hidden",
@@ -54,6 +54,16 @@ const createMainWindow = () => {
   // The window only ever shows the app itself.
   mainWindow.webContents.on("will-navigate", (event, target) => {
     if (target.split("#")[0] !== url) event.preventDefault();
+  });
+  // A crashed window comes back by itself instead of staying empty. Engines
+  // that were running for it are ended.
+  let crashedAt = 0;
+  mainWindow.webContents.on("render-process-gone", (_event, { reason }) => {
+    log.error("The window crashed: ", reason);
+    stopJobs();
+    if (reason === "clean-exit" || Date.now() - crashedAt < 10_000) return;
+    crashedAt = Date.now();
+    mainWindow?.webContents.reload();
   });
   // Work that is still ending must not talk to a window that is gone.
   mainWindow.on("closed", () => (mainWindow = undefined));

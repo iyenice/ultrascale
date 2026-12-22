@@ -1,0 +1,161 @@
+/** Found or added after 1.3.0. */
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { App, MODEL, catalogue, fs, look, path, picture, sharp, until, wait } from "./harness.mjs";
+
+let app;
+beforeEach(() => (app = new App()));
+afterEach(() => app.remove());
+const photo = (...p) => path.join(app.photos, ...p);
+
+test("the graphics cards offered are the engine's own, in its order", async () => {
+  app.engine({ cards: ["NVIDIA RTX A2000", "Intel UHD Graphics"] }); // Windows lists Intel first
+  await app.start();
+  await app.click("^Settings$");
+  const option = () =>
+    app.js(`[...document.querySelectorAll("option")].map(o=>o.value+"|"+o.textContent).filter(t=>/NVIDIA|Intel/.test(t))`);
+  await until(async () => (await option()).length >= 2, "the cards");
+  assert.deepEqual((await option()).slice(0, 2), ["0|NVIDIA RTX A2000", "1|Intel UHD Graphics"]);
+});
+
+test("a picture the engine cannot save is refused before the work", async () => {
+  const a = await picture(photo("a.png"), { w: 3000, h: 3000 });
+  await app.start();
+  await app.settings({ selectedModelId: MODEL, doubleUpscale: true });
+  await app.open(a);
+  await until(async () => /3000 ×/.test(await app.text()), "the size");
+  await app.upscale();
+  assert.match((await app.items()).join(), /megapixels/);
+  assert.equal(app.runs().length, 0);
+});
+
+test("all pasted pictures are taken, not only the first", async () => {
+  await app.start();
+  await app.js(`(async()=>{
+    const dt=new DataTransfer();
+    for(const n of ["one","two","three"]){const c=document.createElement("canvas");c.width=40;c.height=30;
+      dt.items.add(new File([await new Promise(r=>c.toBlob(r,"image/png"))],n+".png",{type:"image/png"}))}
+    window.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt}))})()`);
+  await wait(1200);
+  assert.equal((await app.items()).length, 3);
+});
+
+test("the automatic update leaves files in the user's own models folder alone", async () => {
+  const site = await catalogue({ "Extra_x4.param": Buffer.from("new"), "Extra_x4.bin": Buffer.alloc(500, 1) });
+  Object.assign(app.env, site.env);
+  const own = path.join(app.root, "models");
+  fs.mkdirSync(own);
+  for (const e of ["param", "bin"]) fs.writeFileSync(path.join(own, `Extra_x4.${e}`), "my own work");
+  try {
+    await app.start();
+    await app.settings({ customModelsPath: own });
+    await wait(10000); // the check runs 8 s after the start
+    assert.equal(fs.readFileSync(path.join(own, "Extra_x4.param"), "utf8"), "my own work");
+  } finally {
+    site.close();
+  }
+});
+
+test("photos that were not finished are back after closing the app", async () => {
+  const files = [];
+  for (const n of ["a", "b", "c", "gone"]) files.push(await picture(photo(`${n}.png`)));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(files[0]);
+  await app.upscale();
+  await app.open(...files.slice(1));
+  await wait(500);
+  await app.stop();
+  fs.rmSync(files[3]);
+  await app.start();
+  await wait(800);
+  assert.deepEqual((await app.items()).sort(), ["b.png", "c.png"]);
+  await app.click("^Clear all$");
+  await wait(200);
+  assert.equal((await app.items()).length, 0);
+});
+
+test("a crashed window comes back, without the photo that crashed it", async () => {
+  const a = await picture(photo("a.png"));
+  await app.start();
+  await app.open(a);
+  await wait(3500);
+  await app.stop();
+  await app.start(); // the photo is back
+  assert.equal((await app.items()).length, 1);
+  await app.mainJs(`window.webContents.forcefullyCrashRenderer()`);
+  await wait(2500);
+  const state = await app.mainJs(`return window.webContents.executeJavaScript(
+    "JSON.stringify([!!document.querySelector('aside'), document.querySelectorAll('button.group').length])")`);
+  assert.equal(state, "[true,0]");
+});
+
+const FACES = process.env.FACE_MODELS;
+test("restored faces are saved to JPG once, not twice", { skip: !FACES && "needs FACE_MODELS" }, async () => {
+  fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));
+  fs.mkdirSync(app.data(), { recursive: true });
+  fs.symlinkSync(FACES, app.data("face-models"));
+  await app.start();
+  const got = {};
+  for (const saveImageAs of ["png", "jpg"]) {
+    await app.settings({ selectedModelId: MODEL, scale: "2", saveImageAs, compression: 30, faceModel: "gfpgan", faceDevice: "cpu" });
+    await app.open(photo("g.jpg"));
+    await app.upscale(90000);
+    got[saveImageAs] = photo(app.outputs().find((f) => f.endsWith(saveImageAs)));
+  }
+  // the best a JPG of this quality can be, made from the lossless result
+  await sharp(got.png).jpeg({ quality: 70, mozjpeg: true }).toFile(photo("best.jpg"));
+  const raw = (f) => sharp(f).removeAlpha().raw().toBuffer();
+  const [exact, once, app1] = await Promise.all([got.png, photo("best.jpg"), got.jpg].map(raw));
+  const error = (x) => exact.reduce((sum, v, i) => sum + (v - x[i]) ** 2, 0) / exact.length;
+  assert.ok(error(app1) <= error(once) * 1.02, `error ${error(app1).toFixed(3)}, possible ${error(once).toFixed(3)}`);
+});
+
+test("a new version is announced, an old one is not", async () => {
+  const http = await import("node:http");
+  let tag = "v99.0.0";
+  const server = http.createServer((_q, r) => r.end(JSON.stringify({ tag_name: tag, html_url: "https://github.com/iyenice/ultrascale/releases/tag/" + tag })));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  app.env.ULTRASCALE_TEST_UPDATE_URL = `http://127.0.0.1:${server.address().port}/`;
+  try {
+    await app.start();
+    await until(async () => /Version 99\.0\.0 is available/.test(await app.text()), "the notice", 8000);
+    await app.stop();
+    tag = "v1.0.0";
+    fs.rmSync(app.data("settings.json"), { force: true });
+    await app.start();
+    await wait(4000);
+    assert.doesNotMatch(await app.text(), /is available/);
+  } finally {
+    server.close();
+  }
+});
+
+test("the expected time is shown once this model's speed is known", async () => {
+  const a = await picture(photo("a.png"), { w: 800, h: 600 });
+  const b = await picture(photo("b.png"), { w: 800, h: 600 });
+  app.engine({ ms: 2500 });
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(a);
+  assert.doesNotMatch(await app.text(), /About .* on this PC/);
+  await app.upscale();
+  await app.open(b);
+  await until(async () => /About \d+ s on this PC/.test(await app.text()), "the estimate");
+});
+
+test("switches and the photo list have names for screen readers", async () => {
+  await app.start();
+  await app.click("^Settings$");
+  const bare = await app.js(`[...document.querySelectorAll("input,select")].filter(e=>e.offsetParent).filter(e=>!e.labels?.length&&!e.getAttribute("aria-label")&&!document.getElementById(e.getAttribute("aria-labelledby"))?.textContent).length`);
+  assert.equal(bare, 0, `${bare} fields without a name`);
+});
+
+test("the window cannot reach commands or files it has no business with", async () => {
+  await app.start();
+  const prefs = await app.mainJs(`return window.webContents.getLastWebPreferences()`);
+  assert.equal(prefs.nodeIntegration, false);
+  assert.equal(prefs.webSecurity, true);
+  assert.equal(prefs.contextIsolation, true);
+  await assert.rejects(app.js(`window.electron.invoke("some other command")`), /unknown command/i);
+});

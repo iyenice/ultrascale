@@ -22,6 +22,8 @@ export const faceSpeed = () => loadSpeed().faceMs;
 export const loadSpeedMs = () => loadSpeed().loadMs;
 
 type Speed = { upscaleMsPerMP: number; faceMs: number; detectMs: number; saveMsPerMP: number; loadMs: number };
+/** Models differ up to tenfold in speed, so each one is learned by itself. */
+type Models = { models?: Record<string, number> };
 const DEFAULT_SPEED: Speed = {
   upscaleMsPerMP: 900, // per output megapixel
   faceMs: 4000, // per face
@@ -30,7 +32,7 @@ const DEFAULT_SPEED: Speed = {
   loadMs: 25000, // loading the face model the first time
 };
 
-const loadSpeed = (): Speed => {
+const loadSpeed = (): Speed & Models => {
   try {
     return { ...DEFAULT_SPEED, ...JSON.parse(localStorage.getItem("speedStats") || "{}") };
   } catch {
@@ -38,21 +40,34 @@ const loadSpeed = (): Speed => {
   }
 };
 
-/** Blend a new measurement into the stored speeds (recent runs count most). */
-export function learn(key: keyof Speed, value: number) {
-  if (!isFinite(value) || value <= 0) return;
-  const speed = loadSpeed();
-  speed[key] = speed[key] * 0.5 + value * 0.5;
+const save = (speed: Speed & Models) => {
   try {
     localStorage.setItem("speedStats", JSON.stringify(speed));
   } catch {}
+};
+const usable = (value: number) => isFinite(value) && value > 0;
+
+/** Blend a new measurement into the stored speeds (recent runs count most). */
+export function learn(key: keyof Speed, value: number) {
+  if (!usable(value)) return;
+  const speed = loadSpeed();
+  speed[key] = speed[key] * 0.5 + value * 0.5;
+  save(speed);
 }
+export function learnModel(model: string, msPerMP: number) {
+  if (!usable(msPerMP)) return;
+  const speed = loadSpeed();
+  const before = speed.models?.[model];
+  speed.models = { ...speed.models, [model]: before ? before * 0.5 + msPerMP * 0.5 : msPerMP };
+  save(speed);
+}
+export const modelKnown = (model: string) => loadSpeed().models?.[model] !== undefined;
 
 export type Plan = { id: StepId; weight: number; expectedMs: number }[];
 
-export function makePlan(opts: { outMP: number; passes: number; faces: boolean; faceLoad?: boolean; save: boolean }): Plan {
+export function makePlan(opts: { model: string; outMP: number; passes: number; faces: boolean; faceLoad?: boolean; save: boolean }): Plan {
   const speed = loadSpeed();
-  const upscaleMs = Math.max(1500, opts.outMP * speed.upscaleMsPerMP * opts.passes);
+  const upscaleMs = Math.max(1500, opts.outMP * (speed.models?.[opts.model] ?? speed.upscaleMsPerMP) * opts.passes);
   const plan: Plan = [{ id: "upscale", weight: 0, expectedMs: upscaleMs }];
   if (opts.faces)
     plan.push({

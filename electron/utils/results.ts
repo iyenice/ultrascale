@@ -75,6 +75,11 @@ export class Results {
       throw new Error(
         `The result would be ${width} × ${height}, but ${format} files can be at most ${limit} pixels on a side. Choose PNG or a smaller size.`,
       );
+    // measured: the engine cannot save more than 2 GB of pixels
+    if (width * height * 3 > 2 ** 31)
+      throw new Error(
+        `The result would have ${Math.round((width * height) / 1e6)} megapixels. The most that can be saved is ${Math.floor(2 ** 31 / 3e6)}. Choose a smaller size.`,
+      );
 
     const folder = request.folder || path.dirname(request.source);
     try {

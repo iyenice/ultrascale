@@ -46,7 +46,11 @@ async function runEngine(args: string[], output: string, onPercent: (value: numb
   if (run.failed) {
     const line = run.text.split("\n").find((l) => ENGINE_FAILED.test(l)) ?? run.text;
     throw new Error(
-      /couldn't read the image/i.test(line) ? "This file is damaged or is not an image." : line.slice(0, 240),
+      /couldn't read the image/i.test(line)
+        ? "This file is damaged or is not an image."
+        : /invalid gpu device/i.test(line)
+          ? "The chosen graphics card is not available. Choose another one in Settings."
+          : line.slice(0, 240),
     );
   }
   if (run.code !== 0) throw new Error(`The engine stopped unexpectedly (code ${run.code}).`);
@@ -91,6 +95,35 @@ async function upscale(job: UpscaleJob, work: string) {
   }
 }
 
+/** The engine numbers the cards itself, and not always as Windows does. So it
+ *  is asked: every run starts with a list such as "[0 NVIDIA RTX A2000]". */
+export function cardsIn(text: string): { index: number; name: string }[] {
+  const found = new Map<number, string>();
+  for (const [, index, name] of text.matchAll(/^\[(\d+) (.+?)\]\s+queueC/gm)) found.set(Number(index), name);
+  return [...found].map(([index, name]) => ({ index, name }));
+}
+let cards: Promise<{ index: number; name: string }[]> | null = null;
+async function askForCards() {
+  const folder = path.join(app.getPath("userData"), "temp");
+  fs.mkdirSync(folder, { recursive: true });
+  const [input, output] = ["in", "out"].map((n) => path.join(folder, `cards-${n}-${crypto.randomUUID()}.png`));
+  try {
+    await require("sharp")({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toFile(input);
+    const model = "ultrascale-lite-4x";
+    const run = await runProgram(
+      execPath,
+      engineArguments({ input, output, modelsPath: modelFolder(model), model, scale: "4", format: "png" }),
+      { group: "cards" },
+    );
+    return cardsIn(run.text);
+  } catch (error) {
+    logit("Could not list the graphics cards: ", describe(error));
+    return [];
+  } finally {
+    for (const file of [input, output]) fs.rmSync(file, { force: true });
+  }
+}
+
 const describe = (error: any): string => error?.message ?? String(error);
 
 export function registerUpscale() {
@@ -130,6 +163,7 @@ export function registerUpscale() {
       getMainWindow()?.setProgressBar(-1);
     }
   });
+  ipcMain.handle(ELECTRON_COMMANDS.GET_ENGINE_CARDS, () => (cards ??= askForCards()));
   ipcMain.on(ELECTRON_COMMANDS.STOP, () => {
     logit("🛑 Stopping");
     stopJobs("upscale");
