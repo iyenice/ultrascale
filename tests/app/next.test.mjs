@@ -81,8 +81,8 @@ test("a crashed window comes back, without the photo that crashed it", async () 
   await app.open(a);
   await wait(3500);
   await app.stop();
-  await app.start(); // the photo is back
-  assert.equal((await app.items()).length, 1);
+  await app.start();
+  await until(async () => (await app.items()).length === 1, "the photo to be back", 3000);
   await app.mainJs(`window.webContents.forcefullyCrashRenderer()`);
   await wait(2500);
   const state = await app.mainJs(`return window.webContents.executeJavaScript(
