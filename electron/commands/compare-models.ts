@@ -2,6 +2,7 @@
  * Runs one small crop of an image through several models so they can be
  * judged side by side before committing to a full upscale.
  */
+import { loadSharp } from "../utils/sharp";
 import { app, ipcMain } from "electron";
 import fs from "fs";
 import path from "path";
@@ -60,7 +61,7 @@ export function registerCompareModels() {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
     const crop = path.join(dir, `crop-${id}-${Date.now()}.png`);
-    await require("sharp")(await readable(payload.imagePath), { limitInputPixels: false })
+    await loadSharp()(await readable(payload.imagePath), { limitInputPixels: false })
       .extract({ left: Math.round(payload.left), top: Math.round(payload.top), width: payload.size, height: payload.size })
       .png()
       .toFile(crop);

@@ -3,6 +3,7 @@
  * so the heavy pixel work never blocks the app window. Receives one job at a
  * time and reports each step back, so the interface can show real progress.
  */
+import { loadSharp } from "./utils/sharp";
 import fs from "fs";
 import path from "path";
 
@@ -282,7 +283,7 @@ type Payload = {
   strength: number; // 0..100
   fidelity?: number; // 0..1 for CodeFormer
   detailed?: boolean; // tiled face detection for large group photos
-  compression: number; // 0..100, higher = smaller file
+  temporary?: boolean; // another format follows, so packing it tightly is wasted time
 };
 
 async function renameWithRetry(src: string, dest: string) {
@@ -302,7 +303,7 @@ async function renameWithRetry(src: string, dest: string) {
 
 async function restore(payload: Payload) {
   const ort = require("onnxruntime-node");
-  const sharp = require("sharp");
+  const sharp = loadSharp();
   const { file } = payload;
   const meta = await sharp(file, { limitInputPixels: false }).metadata();
   const W = meta.width!;
@@ -330,7 +331,7 @@ async function restore(payload: Payload) {
   let mark = Date.now();
   const faces = (await detect(pixels, W, H, !!payload.detailed))
     .filter((f) => f.box[2] - f.box[0] >= 24)
-    .slice(0, 24);
+    .slice(0, 200); // a school or wedding photo can have far more than a few
   if (faces.length === 0) return { faces: 0 };
 
   logit(`🙂 Found ${faces.length} face(s)${payload.detailed ? " (detailed scan)" : ""} in ${Date.now() - mark} ms`);
@@ -467,13 +468,12 @@ async function restore(payload: Payload) {
 
   if (faces.length) logit(`🙂 Face ${faces.length} took ${Date.now() - mark} ms`);
   step({ phase: "save" });
-  const ext = path.extname(file).toLowerCase();
-  const quality = payload.compression > 0 ? Math.min(100, Math.max(1, 100 - payload.compression)) : 95;
-  let image = sharp(file, { limitInputPixels: false }).composite(patches).keepMetadata();
-  if (ext === ".png") image = image.png({ compressionLevel: 6 });
-  else if (ext === ".jpg" || ext === ".jpeg") image = image.jpeg({ quality, mozjpeg: true });
-  else if (ext === ".webp") image = image.webp({ quality });
-  else if (ext === ".avif") image = image.avif({ quality: Math.round(quality * 0.8) });
+  // The picture is always a PNG here; other formats are made from it afterwards.
+  const ext = ".png";
+  const image = sharp(file, { limitInputPixels: false })
+    .composite(patches)
+    .keepMetadata()
+    .png({ compressionLevel: payload.temporary ? 1 : 6 });
   const temp = `${file}.faces${ext}`;
   try {
     await image.toFile(temp);

@@ -1,4 +1,5 @@
 /** File picking and temp-file helpers for the multi-image workspace. */
+import { loadSharp } from "../utils/sharp";
 import { app, dialog, ipcMain, shell } from "electron";
 import fs from "fs";
 import path from "path";
@@ -78,7 +79,7 @@ export function registerWorkspace() {
   ipcMain.handle(
     ELECTRON_COMMANDS.CROP_IMAGE,
     async (_e, payload: { path: string; crop: { x: number; y: number; w: number; h: number }; name: string }) => {
-      const sharp = require("sharp");
+      const sharp = loadSharp();
       const dir = path.join(app.getPath("userData"), "temp");
       fs.mkdirSync(dir, { recursive: true });
       const job = fs.mkdtempSync(path.join(dir, "crop-"));
@@ -104,7 +105,7 @@ export function registerWorkspace() {
   ipcMain.handle(ELECTRON_COMMANDS.THUMBNAIL, async (_e, filePath: string) => {
     try {
       if (HEIC.test(filePath)) return await readHeic(filePath);
-      const image = openImage(require("sharp"), filePath);
+      const image = openImage(loadSharp(), filePath);
       const meta = await image.metadata();
       const small = await image
         .rotate()
@@ -125,7 +126,7 @@ export function registerWorkspace() {
   ipcMain.handle(ELECTRON_COMMANDS.FILE_INFO, async (_e, filePath: string) => {
     try {
       const stat = fs.statSync(filePath);
-      const sharp = require("sharp");
+      const sharp = loadSharp();
       const meta = await sharp(filePath, { limitInputPixels: false }).metadata();
       return { size: stat.size, width: meta.width ?? 0, height: meta.height ?? 0 };
     } catch {

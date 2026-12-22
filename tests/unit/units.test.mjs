@@ -169,6 +169,24 @@ test("settings: kept, whole, and safe against a damaged file", (t) => {
   assert.equal(new JsonStore(file).get("k0"), undefined);
 });
 
+test("photos are not kept open after a preview", async (t) => {
+  // On Windows an open file cannot be renamed or overwritten. Elsewhere this
+  // only checks that the switch behind it is set.
+  const { loadSharp } = require("../../export/electron/utils/sharp.js");
+  const sharp = loadSharp();
+  assert.equal(sharp.cache().items.max, 0);
+  const { dir } = place(t);
+  for (const ext of ["jpg", "png", "webp"]) {
+    const file = path.join(dir, `p.${ext}`);
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: "#2a8" } }).toFile(file);
+    await sharp(file).metadata();
+    await sharp(file).rotate().resize(176, 132).webp().toBuffer();
+    fs.writeFileSync(`${file}.new`, "new");
+    fs.renameSync(`${file}.new`, file);
+    assert.equal(fs.readFileSync(file, "utf8"), "new");
+  }
+});
+
 test("versions are compared as numbers", () => {
   const { isNewer } = require("../../export/common/is-newer.js");
   assert.equal(isNewer("1.10.0", "1.9.2"), true);

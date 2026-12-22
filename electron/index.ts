@@ -2,7 +2,7 @@ import "./portable";
 import log from "electron-log";
 import { app, ipcMain, Notification } from "electron";
 import fs from "fs";
-import { exiftool } from "exiftool-vendored";
+import { endMetadataTool } from "./utils/copy-metadata";
 import { ELECTRON_COMMANDS } from "../common/electron-commands";
 import { getBasicGpuInfo, getDetectedGpus } from "./utils/gpus";
 import logit from "./utils/logit";
@@ -41,7 +41,7 @@ if (!gotLock) {
 
 app.on("before-quit", () => {
   stopJobs();
-  exiftool.end().catch(() => {});
+  endMetadataTool()?.catch(() => {});
 });
 
 app.on("ready", () => {

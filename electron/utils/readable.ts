@@ -4,6 +4,7 @@
  * formats, rotated photos and photos in another colour space (iPhones use
  * Display P3) become an upright sRGB PNG in the temp folder.
  */
+import { loadSharp } from "./sharp";
 import { app, utilityProcess, UtilityProcess } from "electron";
 import fs from "fs";
 import path from "path";
@@ -60,7 +61,7 @@ const isSrgb = (icc: Buffer) =>
   icc.includes("sRGB", 0, "latin1") || icc.includes(Buffer.from("\0s\0R\0G\0B", "latin1"));
 
 async function make(file: string): Promise<string> {
-  const sharp = require("sharp");
+  const sharp = loadSharp();
   if (NATIVE.test(file)) {
     const meta = await sharp(file, { limitInputPixels: false })
       .metadata()
@@ -79,7 +80,7 @@ async function make(file: string): Promise<string> {
   else
     await openImage(sharp, file)
       .rotate()
-      .png({ compressionLevel: 1 }) // drops the profile after converting to sRGB
+      .png({ compressionLevel: 0 }) // drops the profile after converting to sRGB
       .toFile(out);
   logit(`🖼 Prepared ${path.basename(file)} in ${Date.now() - started} ms`);
   return out;

@@ -2,6 +2,7 @@
  * Turns an iPhone HEIC/HEIF photo into an upright sRGB PNG. Runs in its own
  * process because decoding takes a second or two and would freeze the window.
  */
+import { loadSharp } from "./utils/sharp";
 import fs from "fs";
 import zlib from "zlib";
 
@@ -39,7 +40,7 @@ function tagPng(png: Buffer, profile: Buffer): Buffer {
 }
 
 async function open(input: string, preview: boolean) {
-  const sharp = require("sharp");
+  const sharp = loadSharp();
   const libheif = require("libheif-js/wasm-bundle");
   const file = fs.readFileSync(input);
   const images: any[] = new libheif.HeifDecoder().decode(file);
@@ -91,7 +92,7 @@ async function handle(event: any) {
   try {
     const { source, width, height } = await open(input, !output);
     if (output) {
-      await source.png({ compressionLevel: 1 }).toFile(output);
+      await source.png({ compressionLevel: 0 }).toFile(output);
       port.postMessage({ id, ok: true });
     } else {
       const small = await source.webp({ quality: 75 }).toBuffer();

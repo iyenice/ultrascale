@@ -324,7 +324,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       const restored = await invoke(ELECTRON_COMMANDS.FACE_RESTORE, {
         file: picture,
         ...face,
-        compression,
+        temporary: viaTemp,
         device: get(faceDeviceAtom),
         deviceId: get(faceGpuIdAtom),
       });

@@ -1,4 +1,5 @@
 /** Upscales one picture with the built-in engine or an add-on engine. */
+import { loadSharp } from "../utils/sharp";
 import { app, ipcMain } from "electron";
 import crypto from "crypto";
 import fs from "fs";
@@ -108,7 +109,7 @@ async function askForCards() {
   fs.mkdirSync(folder, { recursive: true });
   const [input, output] = ["in", "out"].map((n) => path.join(folder, `cards-${n}-${crypto.randomUUID()}.png`));
   try {
-    await require("sharp")({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toFile(input);
+    await loadSharp()({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toFile(input);
     const model = "ultrascale-lite-4x";
     const run = await runProgram(
       execPath,

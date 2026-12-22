@@ -1,9 +1,12 @@
-import { exiftool } from "exiftool-vendored";
+/** Loaded on first use: it makes a cold start noticeably slower. */
+let tool: typeof import("exiftool-vendored").exiftool | null = null;
+const load = () => (tool ??= require("exiftool-vendored").exiftool as typeof import("exiftool-vendored").exiftool);
+export const endMetadataTool = () => tool?.end();
 
 /** Results are always upright sRGB, so the photo's own rotation and colour
  *  space tags must not be copied along. */
 export async function copyMetadata(originalFile: string, outputFile: string): Promise<void> {
-  const copying = exiftool.write(outputFile, {}, {
+  const copying = load().write(outputFile, {}, {
     writeArgs: [
       "-overwrite_original_in_place",
       "-tagsFromFile",

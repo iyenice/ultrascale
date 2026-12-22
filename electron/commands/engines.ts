@@ -3,6 +3,7 @@
  * project on GitHub; UltraScale downloads it on request into data/engines
  * and runs it the same way as the built-in engine.
  */
+import { loadSharp } from "../utils/sharp";
 import { app, ipcMain, net } from "electron";
 import AdmZip from "adm-zip";
 import crypto from "crypto";
@@ -183,11 +184,15 @@ export async function runAddOn(job: UpscaleJob, work: string, onPercent: (value:
     if (run.stopped) return false;
     if (run.code !== 0 || !fs.existsSync(raw))
       throw new Error(run.text.slice(-400).trim() || `The engine stopped with code ${run.code}.`);
-    const sharp = require("sharp");
-    let image = sharp(raw, { limitInputPixels: false }).keepMetadata();
+    let image = loadSharp()(raw, { limitInputPixels: false }).keepMetadata();
     const meta = await image.metadata();
     const width = job.customWidth ? parseInt(job.customWidth) : Math.round((meta.width / pass) * wanted);
     if (width > 0 && width !== meta.width) image = image.resize({ width });
+    else if (job.format === "png") {
+      // already the finished picture: packing it again would only take time
+      await fs.promises.copyFile(raw, work);
+      return true;
+    }
     await writeAs(image, work, job.format, parseInt(job.compression) || 0);
     return true;
   } finally {
@@ -199,11 +204,17 @@ const quality = (compression: number, fallback: number) =>
   compression > 0 ? Math.max(1, 100 - compression) : fallback;
 
 async function writeAs(image: any, file: string, format: string, compression: number) {
-  if (format === "jpg") return image.jpeg({ quality: quality(compression, 95), mozjpeg: true }).toFile(file);
-  if (format === "webp") return image.webp({ quality: quality(compression, 95) }).toFile(file);
-  if (format === "avif") return image.avif({ quality: quality(compression, 80) }).toFile(file);
+  // Settings measured on photos. Slower ones gave the same size and a quality
+  // that differs by less than anyone can see, but took up to twelve times as long.
+  if (format === "jpg") return image.jpeg(jpegOptions(quality(compression, 95))).toFile(file);
+  if (format === "webp") return image.webp({ quality: quality(compression, 95), effort: 1 }).toFile(file);
+  if (format === "avif") return image.avif({ quality: quality(compression, 80), effort: 2 }).toFile(file);
   return image.png().toFile(file);
 }
+
+/** Best quality keeps full colour detail; for small files, the slower packing pays off. */
+const jpegOptions = (q: number) =>
+  q >= 90 ? { quality: q, chromaSubsampling: "4:4:4" } : { quality: q, mozjpeg: true };
 
 /** PNG copies that show JPEG XL results in the window. Only the latest stay. */
 const previews: string[] = [];
@@ -216,7 +227,7 @@ async function convertOutput(payload: {
   compression: number;
 }) {
   if (payload.format !== "jxl") {
-    const image = require("sharp")(payload.input, { limitInputPixels: false }).keepMetadata();
+    const image = loadSharp()(payload.input, { limitInputPixels: false }).keepMetadata();
     await writeAs(image, payload.work, payload.format, payload.compression);
     fs.rmSync(payload.input, { force: true }); // the full-size PNG is no longer needed
     return true;
@@ -225,7 +236,7 @@ async function convertOutput(payload: {
   if (!info) throw new Error("The JPEG XL encoder is not installed. Install it on the Models page.");
   const run = await runProgram(
     info.exe,
-    [payload.input, payload.work, "-q", String(quality(payload.compression, 90))],
+    [payload.input, payload.work, "-q", String(quality(payload.compression, 90)), "-e", "5"],
     { group: "upscale", cwd: path.dirname(info.exe) },
   );
   if (run.stopped) return false;
