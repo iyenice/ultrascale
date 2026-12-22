@@ -28,6 +28,7 @@ The app is written to `dist/win-unpacked`. The main process compiles to `export/
 npm run build && npm test            # rules that need no window
 npm run dist:linux-test              # Linux build used only for testing
 npm run test:app                     # the whole app, needs a screen (or xvfb-run)
+npm run test:window                  # opens the finished Windows build (dist/win-unpacked)
 ```
 
 The app tests replace the engine with `tests/app/fake-engine.js`. Set `REAL_ENGINE`, `FACE_MODELS`, `FACE_PHOTO`, `HEIC_PHOTO` and `ADD_ONS` to run the tests that need the real ones; without them those tests are shown as skipped.

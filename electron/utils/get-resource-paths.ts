@@ -1,6 +1,5 @@
 import { join, dirname, resolve } from "path";
 import { getPlatform } from "./get-device-specs";
-import isDev from "electron-is-dev";
 import { app } from "electron";
 
 /**
@@ -10,6 +9,7 @@ import { app } from "electron";
  * Same for the models directory as well.
  */
 const appRootDir = app.getAppPath();
+const isDev = !app.isPackaged;
 
 const binariesPath = isDev
   ? join(appRootDir, "resources", getPlatform()!, "bin")

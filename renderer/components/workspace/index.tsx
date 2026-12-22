@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { Check, FolderOpen, ImageUp, Plus, TriangleAlert, X } from "lucide-react";
 import { ELECTRON_COMMANDS } from "@common/electron-commands";
-import { sanitizePath } from "@common/sanitize-path";
+import { fileUrl } from "@common/file-url";
 import { activeIdAtom, queueAtom, runningAtom } from "@/atoms/queue-atom";
 import CompareViewer from "@/components/main-content/compare-viewer";
 import { cn } from "@/lib/utils";
@@ -207,8 +207,8 @@ const Workspace = () => {
           {active && finished && (!needsView(active) || active.view || active.source) && (
             <CompareViewer
               key={active.preview ?? active.output}
-              original={sanitizePath(active.source ?? active.view ?? active.path)}
-              upscaled={sanitizePath(active.preview ?? active.output!)}
+              original={fileUrl(active.source ?? active.view ?? active.path)}
+              upscaled={fileUrl(active.preview ?? active.output!)}
             />
           )}
 
@@ -361,7 +361,7 @@ const Workspace = () => {
                   src={
                     item.thumb === ""
                       ? undefined
-                      : (item.thumb ?? "file:///" + sanitizePath(item.view ?? item.path))
+                      : (item.thumb ?? fileUrl(item.view ?? item.path))
                   }
                   alt=""
                   loading="lazy"

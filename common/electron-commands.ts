@@ -54,7 +54,6 @@ const ELECTRON_COMMANDS = {
   OPEN_PATHS: "App: Open Paths",
   FACE_STATUS: "Faces: Status",
   FACE_INSTALL: "Faces: Install Models",
-  FACE_REMOVE: "Faces: Remove Model",
   FACE_RESTORE: "Faces: Restore",
   FACE_PROGRESS: "Faces: Download Progress",
   FACE_STEP: "Faces: Step",

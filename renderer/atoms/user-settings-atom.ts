@@ -21,9 +21,7 @@ export const saveImageAsAtom = stored<ImageFormat>(
 
 export const scaleAtom = stored<string>("scale", "4");
 
-export const batchModeAtom = atom<boolean>(false);
-
-export type AppTab = "upscale" | "batch" | "models" | "settings";
+export type AppTab = "upscale" | "models" | "settings";
 export const activeTabAtom = atom<AppTab>("upscale");
 
 /**
@@ -35,15 +33,8 @@ export const savedOutputPathAtom = stored<string | null>(
   null,
 );
 
-export const progressAtom = atom<string>("");
-
 export const rememberOutputFolderAtom = stored<boolean>(
   "rememberOutputFolder",
-  false,
-);
-
-export const dontShowCloudModalAtom = stored<boolean>(
-  "dontShowCloudModal",
   false,
 );
 
@@ -58,13 +49,6 @@ export const turnOffNotificationsAtom = stored(
 
 export const ttaModeAtom = stored("ttaMode", false);
 
-export const viewTypeAtom = stored<"slider" | "lens">(
-  "viewType",
-  "slider",
-);
-
-export const lensSizeAtom = stored<number>("lensSize", 100);
-
 export const customWidthAtom = stored<number>("customWidth", 0);
 
 export const useCustomWidthAtom = stored<boolean>(
@@ -73,15 +57,6 @@ export const useCustomWidthAtom = stored<boolean>(
 );
 
 export const tileSizeAtom = stored<number | null>("tileSize", null);
-
-// CLIENT SIDE ONLY
-export const showSidebarAtom = stored("showSidebar", true);
-
-
-export const enableContributionAtom = stored(
-  "enableContribution",
-  true,
-);
 
 export const userStatsAtom = stored("userStats", {
   totalUpscales: 0,

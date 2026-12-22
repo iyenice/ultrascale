@@ -321,12 +321,12 @@ test("a result too wide for its format is refused before the work, not after it"
 test("a deleted watch folder does not bring the app down", async () => {
   const folder = photo("watched");
   fs.mkdirSync(folder);
+  fs.mkdirSync(app.data(), { recursive: true });
+  fs.writeFileSync(app.data("settings.json"), JSON.stringify({ "watch-folder": folder }));
   await app.start();
   await app.mainJs(`
     const fs = process.mainModule.require("fs"), real = fs.watch;
-    fs.watch = function (...a) { return (globalThis.watcher = real.apply(this, a)); };
-    const settings = process.mainModule.require("electron-settings");
-    await settings.set("watch-folder", ${JSON.stringify(folder)});`);
+    fs.watch = function (...a) { return (globalThis.watcher = real.apply(this, a)); };`);
   await app.js(`window.electron.invoke("Watch Folder: Set", true)`);
   // what Windows reports when the folder is deleted or its drive unplugged
   await app.mainJs(`globalThis.watcher.emit("error", new Error("EPERM"))`);

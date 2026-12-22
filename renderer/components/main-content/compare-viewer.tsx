@@ -22,12 +22,12 @@ type Source = {
 
 const PROXY_SIDE = 3200;
 
-async function loadSource(path: string): Promise<Source> {
+async function loadSource(url: string): Promise<Source> {
   const full = new Image();
   await new Promise<void>((resolve, reject) => {
     full.onload = () => resolve();
     full.onerror = () => reject(new Error("load failed"));
-    full.src = "file:///" + path;
+    full.src = url;
   });
   const w = full.naturalWidth;
   const h = full.naturalHeight;

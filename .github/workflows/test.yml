@@ -27,3 +27,6 @@ jobs:
       - run: npm ci
       - run: npm run dist:win
       - run: npm test
+      # the finished app itself: its window, and photos from this PC and from a network path
+      - run: npm run test:window
+        shell: pwsh

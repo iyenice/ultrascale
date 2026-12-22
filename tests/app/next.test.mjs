@@ -90,6 +90,17 @@ test("a crashed window comes back, without the photo that crashed it", async () 
   assert.equal(state, "[true,0]");
 });
 
+test("models can be compared on a detail of the photo", async () => {
+  const a = await picture(photo("a.png"), { w: 300, h: 300, color: "#c03020" });
+  await app.start();
+  await app.open(a);
+  await app.click("^Compare models on this image$");
+  await until(() => app.click("^Compare 4 models$").then(() => true), "the dialog");
+  await until(async () => /Try another detail/.test(await app.text()), "the results");
+  assert.equal(await app.js(`[...document.querySelectorAll("figure img")].filter(i=>i.naturalWidth===1024).length`), 4);
+  assert.equal(await app.js(`document.querySelector("figure img").naturalWidth`), 256, "the original beside them");
+});
+
 const FACES = process.env.FACE_MODELS;
 test("restored faces are saved to JPG once, not twice", { skip: !FACES && "needs FACE_MODELS" }, async () => {
   fs.copyFileSync(process.env.FACE_PHOTO, photo("g.jpg"));

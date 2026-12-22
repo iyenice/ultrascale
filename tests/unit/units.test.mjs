@@ -138,6 +138,37 @@ test("every model in the catalogue gets its right native scale", () => {
   for (const id of ids) assert.equal(getModelScale(id), want[id] ?? "4", id);
 });
 
+test("file addresses for the window", () => {
+  const { fileUrl } = require("../../export/common/file-url.js");
+  assert.equal(fileUrl("C:\\My Photos\\100% #1?.jpg"), "file:///C:/My%20Photos/100%25%20%231%3F.jpg");
+  // a NAS: its name is the host, and not a letter of it may be lost
+  assert.equal(fileUrl("\\\\NAS\\photos\\ğ.jpg"), "file://NAS/photos/%C4%9F.jpg");
+  assert.equal(new URL(fileUrl("\\\\NAS\\photos\\a.jpg")).host, "nas");
+  assert.equal(fileUrl("/home/a/b.png"), "file:///home/a/b.png");
+});
+
+test("window addresses open the right file on Windows", { skip: process.platform !== "win32" && "Windows only" }, () => {
+  const { fileUrl } = require("../../export/common/file-url.js");
+  const { fileURLToPath } = require("node:url");
+  for (const file of ["C:\\My Photos\\100% #1.jpg", "\\\\nas\\photos\\a b.jpg"]) assert.equal(fileURLToPath(fileUrl(file)), file);
+});
+
+test("settings: kept, whole, and safe against a damaged file", (t) => {
+  const { JsonStore } = require("../../export/electron/utils/json-store.js");
+  const { dir } = place(t);
+  const file = path.join(dir, "settings.json");
+  fs.writeFileSync(file, '{"watch-enabled":true}'); // as older versions wrote it
+  const store = new JsonStore(file);
+  assert.equal(store.get("watch-enabled"), true);
+  for (let i = 0; i < 20; i++) store.set(`k${i}`, i);
+  const again = new JsonStore(file);
+  assert.equal(again.get("k0"), 0);
+  assert.equal(again.get("k19"), 19);
+  assert.equal(again.get("watch-enabled"), true);
+  fs.writeFileSync(file, "{half");
+  assert.equal(new JsonStore(file).get("k0"), undefined);
+});
+
 test("versions are compared as numbers", () => {
   const { isNewer } = require("../../export/common/is-newer.js");
   assert.equal(isNewer("1.10.0", "1.9.2"), true);

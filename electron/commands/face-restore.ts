@@ -273,18 +273,6 @@ export function registerFaceRestore() {
     }
   });
 
-  ipcMain.handle(ELECTRON_COMMANDS.FACE_REMOVE, (_e, model: "gfpgan" | "codeformer") => {
-    if (worker) {
-      worker.kill();
-      worker = null;
-      sessionDevice = null;
-      sessionDeviceId = null;
-      setWarm({ model: null, status: "idle" });
-    }
-    fs.rmSync(modelPath(model), { force: true });
-    return true;
-  });
-
   ipcMain.handle(ELECTRON_COMMANDS.FACE_RESTORE, async (_e, payload: any) => {
     if (!installed("detector") || !installed(payload.model)) {
       return { ok: false, error: "The face models are not downloaded yet." };

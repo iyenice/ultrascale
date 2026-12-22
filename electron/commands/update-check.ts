@@ -1,7 +1,7 @@
 /** Looks for a newer UltraScale on GitHub, at most once a day. It only tells;
  *  downloading stays in the user's hands. */
 import { app, ipcMain, net, shell } from "electron";
-import settings from "electron-settings";
+import settings from "../utils/settings";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 import { isNewer } from "../../common/is-newer";
 
@@ -12,7 +12,7 @@ const DAY = 24 * 3600 * 1000;
 
 export function registerUpdateCheck() {
   ipcMain.handle(ELECTRON_COMMANDS.UPDATE_CHECK, async (): Promise<string | null> => {
-    let known = (await settings.get("app-update")) as { version: string; at: number } | undefined;
+    let known = (settings.get("app-update")) as { version: string; at: number } | undefined;
     if (!known || Math.abs(Date.now() - known.at) > DAY) {
       try {
         const res = await net.fetch(LATEST, {
@@ -21,7 +21,7 @@ export function registerUpdateCheck() {
         });
         if (res.ok) {
           known = { version: String((await res.json()).tag_name ?? "").replace(/^v/, ""), at: Date.now() };
-          await settings.set("app-update", known);
+          settings.set("app-update", known);
         }
       } catch {} // offline: ask again next time
     }

@@ -3,7 +3,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { Check, X } from "lucide-react";
 import { ELECTRON_COMMANDS } from "@common/electron-commands";
 import { MODELS } from "@common/models-list";
-import { sanitizePath } from "@common/sanitize-path";
+import { fileUrl } from "@common/file-url";
 import {
   gpuIdAtom,
   selectedModelIdAtom,
@@ -52,8 +52,7 @@ const CompareModels = ({
   const [cropUrl, setCropUrl] = useState("");
   const stageRef = useRef(stage);
   stageRef.current = stage;
-  const imgRef = useRef<HTMLImageElement>(null);
-  const src = "file:///" + sanitizePath(imagePath);
+  const src = fileUrl(imagePath);
 
   const close = () => {
     if (stageRef.current === "running") {
@@ -92,24 +91,21 @@ const CompareModels = ({
     );
 
   const run = async () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    canvas
-      .getContext("2d")!
-      .drawImage(imgRef.current!, box.left, box.top, size, size, 0, 0, size, size);
-    const dataUrl = canvas.toDataURL("image/png");
-    setCropUrl(dataUrl);
     setStage("running");
     setProgress({ index: 0, total: picked.length, model: picked[0] });
     const answer = await window.electron.invoke(ELECTRON_COMMANDS.COMPARE_MODELS, {
-      cropBase64: dataUrl.split(",")[1],
+      imagePath,
+      left: box.left,
+      top: box.top,
+      size,
       models: picked,
       gpuId: gpuId.length === 0 ? null : gpuId,
       tileSize,
       ttaMode,
-    });
+    }).catch(() => null);
+    if (!answer) return setStage("setup");
     if (answer?.cancelled) return;
+    setCropUrl(answer?.crop ? fileUrl(answer.crop) : "");
     setResults(answer?.results ?? []);
     setStage("results");
   };
@@ -150,7 +146,6 @@ const CompareModels = ({
             <div className="flex min-w-0 flex-1 items-center justify-center rounded-xl bg-base-200 p-3">
               <div className="relative inline-block">
                 <img
-                  ref={imgRef}
                   src={src}
                   alt=""
                   draggable={false}
@@ -250,7 +245,7 @@ const CompareModels = ({
                 >
                   {r.path ? (
                     <img
-                      src={`file:///${sanitizePath(r.path)}`}
+                      src={fileUrl(r.path)}
                       alt=""
                       className="aspect-square w-full object-cover"
                     />

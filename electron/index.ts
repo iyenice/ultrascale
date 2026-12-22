@@ -1,7 +1,6 @@
 import "./portable";
-import prepareNext from "electron-next";
 import log from "electron-log";
-import { app, ipcMain, Notification, protocol } from "electron";
+import { app, ipcMain, Notification } from "electron";
 import fs from "fs";
 import { exiftool } from "exiftool-vendored";
 import { ELECTRON_COMMANDS } from "../common/electron-commands";
@@ -45,33 +44,13 @@ app.on("before-quit", () => {
   exiftool.end().catch(() => {});
 });
 
-app.on("ready", async () => {
+app.on("ready", () => {
   if (!gotLock) return;
   try {
     for (const name of ["compare", "temp"]) {
       fs.rmSync(path.join(app.getPath("userData"), name), { recursive: true, force: true });
     }
   } catch {}
-  await prepareNext("./renderer");
-
-  app.whenReady().then(() => {
-    protocol.registerFileProtocol("file", (request, callback) => {
-      const pathname = decodeURI(request.url.replace("file:///", ""));
-      callback(pathname);
-    });
-    protocol.registerFileProtocol("public", (request, callback) => {
-      const filePath = decodeURI(request.url.replace("public:///", ""));
-      const asarPath = path.join(
-        app.getAppPath(),
-        "renderer",
-        process.env.NODE_ENV === "development" ? "public" : "out",
-        filePath,
-      );
-      callback(asarPath);
-    });
-    logit("🚃 App Path: ", app.getAppPath());
-  });
-
   createMainWindow();
 
   log.info("🆙 UltraScale version:", app.getVersion());

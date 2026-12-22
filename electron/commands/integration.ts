@@ -3,7 +3,7 @@
  * Explorer right-click entry, and the watch folder.
  */
 import { app, dialog, ipcMain } from "electron";
-import settings from "electron-settings";
+import settings from "../utils/settings";
 import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -76,12 +76,12 @@ async function setContextMenu(enabled: boolean) {
 let watcher: fs.FSWatcher | null = null;
 const seen = new Map<string, NodeJS.Timeout>();
 
-const watchState = async () => ({
-  folder: ((await settings.get("watch-folder")) as string) || "",
-  enabled: (await settings.get("watch-enabled")) === true,
+const watchState = () => ({
+  folder: (settings.get("watch-folder") as string) || "",
+  enabled: settings.get("watch-enabled") === true,
 });
-const watchReport = async () => {
-  const state = await watchState();
+const watchReport = () => {
+  const state = watchState();
   return { ...state, missing: !!state.folder && !fs.existsSync(state.folder) };
 };
 
@@ -108,12 +108,12 @@ function announceWhenStable(file: string) {
   seen.set(file, setTimeout(check, 1000));
 }
 
-async function applyWatch() {
+function applyWatch() {
   watcher?.close();
   watcher = null;
   seen.forEach((timer) => clearTimeout(timer));
   seen.clear();
-  const { folder, enabled } = await watchState();
+  const { folder, enabled } = watchState();
   if (!enabled || !folder || !fs.existsSync(folder)) return;
   try {
     watcher = fs.watch(folder, (_event, name) => {
@@ -154,13 +154,13 @@ export function registerIntegration() {
       title: "Choose a folder to watch",
       properties: ["openDirectory"],
     });
-    if (!result.canceled) await settings.set("watch-folder", result.filePaths[0]);
-    await applyWatch();
+    if (!result.canceled) settings.set("watch-folder", result.filePaths[0]);
+    applyWatch();
     return watchReport();
   });
   ipcMain.handle(ELECTRON_COMMANDS.WATCH_SET, async (_e, enabled: boolean) => {
-    await settings.set("watch-enabled", !!enabled);
-    await applyWatch();
+    settings.set("watch-enabled", !!enabled);
+    applyWatch();
     return watchReport();
   });
   app.whenReady().then(() => setTimeout(applyWatch, 3000));

@@ -1,19 +1,14 @@
-import { app, BrowserWindow, shell } from "electron";
+import { BrowserWindow, shell } from "electron";
 import { getPlatform } from "./utils/get-device-specs";
 import { join } from "path";
-import electronIsDev from "electron-is-dev";
-import { format } from "url";
+import { pathToFileURL } from "url";
 import log from "electron-log";
 import { stopJobs } from "./utils/jobs";
 
 let mainWindow: BrowserWindow | undefined;
 
 const createMainWindow = () => {
-  console.log("📂 DIRNAME", __dirname);
-  console.log("🚃 App Path: ", app.getAppPath());
-
   mainWindow = new BrowserWindow({
-    icon: join(__dirname, "build", "icon.png"),
     width: 1300,
     height: 940,
     minHeight: 640,
@@ -31,14 +26,7 @@ const createMainWindow = () => {
         : { color: "#0B0F14", symbolColor: "#E6EDF3", height: 52 },
   });
 
-  const url = electronIsDev
-    ? "http://localhost:8000"
-    : format({
-        pathname: join(__dirname, "../../renderer/out/index.html"),
-        protocol: "file:",
-        slashes: true,
-      });
-
+  const url = pathToFileURL(join(__dirname, "../../renderer/out/index.html")).href;
   mainWindow.loadURL(url);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

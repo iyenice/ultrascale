@@ -4,7 +4,7 @@
  * both downloaded and bundled models in sync with their upstream files.
  */
 import { app, ipcMain, net } from "electron";
-import settings from "electron-settings";
+import settings from "../utils/settings";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -142,7 +142,7 @@ async function refreshRemote() {
     };
     lastError = null;
     lastChecked = Date.now();
-    settings.set(LAST_KEY, lastChecked).catch(() => {});
+    settings.set(LAST_KEY, lastChecked);
   } catch (error: any) {
     lastError = error?.message ?? String(error);
     logit("📚 Model Library: could not load catalogue: ", lastError);
@@ -212,7 +212,7 @@ async function getState() {
     if (sha && sha !== f.sha) builtinUpdates++;
   }
   writeCache(cache);
-  const auto = (await settings.get(AUTO_KEY)) !== false;
+  const auto = settings.get(AUTO_KEY) !== false;
   return { dir, models, builtinUpdates, auto, busy, error: lastError, lastChecked };
 }
 
@@ -300,17 +300,17 @@ export function registerModelLibrary() {
     }),
   );
   ipcMain.handle(ELECTRON_COMMANDS.LIBRARY_SET_AUTO, async (_e, value: boolean) => {
-    await settings.set(AUTO_KEY, !!value);
+    settings.set(AUTO_KEY, !!value);
     return getState();
   });
 
   // Automatic update shortly after launch, once the saved models folder is known.
   app.whenReady().then(() => {
     setTimeout(async () => {
-      if ((await settings.get(AUTO_KEY)) === false) return;
+      if (settings.get(AUTO_KEY) === false) return;
       // Pick up models downloaded earlier even if no custom folder was chosen.
       if (!savedCustomModelsPath) announce(defaultDir());
-      const last = Number(await settings.get(LAST_KEY)) || 0;
+      const last = Number(settings.get(LAST_KEY)) || 0;
       if (Date.now() - last < AUTO_EVERY && Date.now() >= last) return;
       const state = await withLock(async () => {
         await updateInstalled(true);

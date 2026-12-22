@@ -11,10 +11,15 @@ import { engineArguments } from "../utils/get-arguments";
 import { execPath } from "../utils/get-resource-paths";
 import { runProgram, stopJobs } from "../utils/jobs";
 import logit from "../utils/logit";
+import { readable } from "../utils/readable";
 import { ENGINE_FAILED, modelFolder } from "./upscale";
 
 type Payload = {
-  cropBase64: string;
+  imagePath: string;
+  /** the square to test, in pixels of the photo as shown */
+  left: number;
+  top: number;
+  size: number;
   models: string[];
   gpuId: string | null;
   tileSize: number | null;
@@ -54,8 +59,11 @@ export function registerCompareModels() {
     const dir = path.join(app.getPath("userData"), "compare");
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
-    const crop = path.join(dir, "crop.png");
-    fs.writeFileSync(crop, Buffer.from(payload.cropBase64, "base64"));
+    const crop = path.join(dir, `crop-${id}-${Date.now()}.png`);
+    await require("sharp")(await readable(payload.imagePath), { limitInputPixels: false })
+      .extract({ left: Math.round(payload.left), top: Math.round(payload.top), width: payload.size, height: payload.size })
+      .png()
+      .toFile(crop);
     const runId = Date.now();
     const models = payload.models.slice(0, 4);
     const results: { model: string; path: string | null }[] = [];
@@ -65,7 +73,7 @@ export function registerCompareModels() {
       const ok = await runModel(crop, models[i], outFile, payload);
       results.push({ model: models[i], path: ok ? outFile : null });
     }
-    return { cancelled: id !== latest, results };
+    return { cancelled: id !== latest, crop, results };
   });
 
   ipcMain.on(ELECTRON_COMMANDS.COMPARE_CANCEL, () => {

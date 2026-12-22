@@ -8,9 +8,7 @@ import Head from "next/head";
 import { AppProps } from "next/app";
 import { Provider } from "jotai";
 import { appStore } from "@/atoms/store";
-import "react-tooltip/dist/react-tooltip.css";
 import { Toaster } from "@/components/ui/toaster";
-import { Tooltip } from "react-tooltip";
 
 const MyApp = ({ Component, pageProps }: AppProps) => {
   return (
@@ -23,10 +21,6 @@ const MyApp = ({ Component, pageProps }: AppProps) => {
       <Provider store={appStore}>
           <Component {...pageProps} data-theme="ultrascale" />
           <Toaster />
-          <Tooltip
-            className="z-[999] max-w-sm break-words !bg-neutral !text-neutral-content"
-            id="tooltip"
-          />
       </Provider>
     </>
   );

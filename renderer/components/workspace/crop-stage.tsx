@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Crop, QueueItem } from "@/atoms/queue-atom";
-import { sanitizePath } from "@common/sanitize-path";
+import { fileUrl } from "@common/file-url";
 import { updateItem } from "./runner";
 
 /** Shows the selected image and, in crop mode, lets the user drag out a region. */
@@ -71,7 +71,7 @@ const CropStage = ({ item, cropping }: { item: QueueItem; cropping: boolean }) =
       }}
     >
       <img
-        src={"file:///" + sanitizePath(item.view ?? item.path)}
+        src={fileUrl(item.view ?? item.path)}
         alt=""
         draggable={false}
         className="pointer-events-none h-full w-full select-none object-contain"

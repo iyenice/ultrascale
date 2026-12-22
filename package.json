@@ -1,7 +1,7 @@
 {
   "name": "ultrascale",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "productName": "UltraScale",
   "description": "Portable Windows AI image upscaler with face restoration",
   "author": {
@@ -16,12 +16,12 @@
   "license": "AGPL-3.0",
   "main": "export/electron/index.js",
   "scripts": {
-    "clean": "rimraf dist renderer/.next renderer/out",
-    "start": "tsc && electron .",
-    "build": "node -e \"require('fs').rmSync('export',{recursive:true,force:true})\" && tsc && next build renderer",
+    "start": "npm run build && electron .",
+    "build": "node -e \"require('fs').rmSync('export',{recursive:true,force:true})\" && tsc && next build renderer && node build-tools/relative-pages.mjs",
     "dist:win": "npm run build && electron-builder --win --x64 --dir && node build-tools/set-exe-icon.mjs dist/win-unpacked/UltraScale.exe build-tools/ultrascale.ico && node build-tools/check-build.mjs",
     "dist:linux-test": "npm run build && electron-builder --linux dir --x64",
     "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:window": "node tests/window.mjs",
     "test:app": "node --test --test-concurrency=1 \"tests/app/*.test.mjs\""
   },
   "build": {
@@ -40,8 +40,7 @@
         "from": "resources/${os}/bin",
         "to": "resources/bin",
         "filter": [
-          "**/*",
-          "!vcomp140d.dll"
+          "**/*"
         ]
       },
       {
@@ -124,14 +123,12 @@
     "@fontsource/inter": "^5.3.2",
     "@fontsource/space-grotesk": "^5.3.1",
     "@radix-ui/react-toast": "^1.2.4",
-    "@tailwindcss/typography": "^0.5.15",
     "@types/node": "^18.15.12",
     "@types/react": "^18.0.37",
     "@types/react-dom": "^18.0.11",
     "autoprefixer": "^10.4.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "cross-env": "^7.0.3",
     "daisyui": "^4.12.23",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
@@ -144,26 +141,18 @@
     "prettier-plugin-tailwindcss": "^0.6.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-tooltip": "^5.28.0",
     "resedit": "^1.7.2",
     "tailwind-merge": "^2.6.0",
-    "tailwind-scrollbar": "^3.1.0",
     "tailwindcss": "^3.4.17",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^4.8.4"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
-    "electron-is-dev": "^2.0.0",
     "electron-log": "^5.2.4",
-    "electron-next": "^3.1.5",
-    "electron-settings": "^4.0.4",
     "exiftool-vendored": "^39.6.0",
     "libheif-js": "^1.23.7",
     "onnxruntime-node": "^1.31.1",
     "sharp": "^0.35.6"
-  },
-  "overrides": {
-    "lodash": "^4.18.1"
   }
 }

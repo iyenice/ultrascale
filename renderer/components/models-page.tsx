@@ -37,13 +37,13 @@ const mb = (bytes: number) =>
 export const ModelThumb = ({ id, className }: { id: string; className?: string }) => (
   <div className={cn("relative flex overflow-hidden bg-base-200", className)}>
     <img
-      src={`public:///model-comparison/${id}/before.webp`}
+      src={`./model-comparison/${id}/before.webp`}
       alt=""
       draggable={false}
       className="h-full w-1/2 object-cover"
     />
     <img
-      src={`public:///model-comparison/${id}/after.webp`}
+      src={`./model-comparison/${id}/after.webp`}
       alt=""
       draggable={false}
       className="h-full w-1/2 object-cover"
