@@ -14,6 +14,7 @@ jobs:
       - run: npx tsc --noEmit -p renderer
       - run: npm run dist:linux-test
       - run: npm test
+      - run: sudo chmod o+w / # one test saves a photo in the top folder of the drive
       - run: xvfb-run -a npm run test:app
       - run: npm audit --omit=dev
   windows:

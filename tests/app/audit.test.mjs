@@ -274,7 +274,15 @@ test("closing the window during an upscale ends the engine and raises no error",
   assert.equal(left, false, "the engine kept running without a window");
 });
 
-test("a photo in the top folder of a drive is saved beside it", async () => {
+const topFolder = (() => {
+  try {
+    fs.accessSync("/", fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+})();
+test("a photo in the top folder of a drive is saved beside it", { skip: !topFolder && "may not write to /" }, async () => {
   const name = `ultrascale-root-${process.pid}.png`;
   await picture(`/${name}`);
   try {
