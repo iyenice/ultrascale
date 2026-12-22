@@ -1,4 +1,4 @@
-/** Defects found in the December 2026 audit. Every test failed on 1.2.0. */
+/** Defects found in the December 2026 audit. All failed on 1.2.0 except "a file dropped beside", a suspicion that proved wrong. */
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { App, MODEL, alive, catalogue, fs, look, path, picture, until, wait } from "./harness.mjs";
