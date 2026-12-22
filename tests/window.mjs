@@ -1,6 +1,6 @@
 /**
  * Opens the finished app and checks that its window works: every page, a photo
- * from this PC and, on Windows, the same photo through a network path. It needs
+ * and a HEIC from this PC and, on Windows, the same photo through a network path. It needs
  * no graphics card, because nothing is upscaled. APP_EXE picks another build.
  */
 import { spawn } from "node:child_process";
@@ -16,7 +16,10 @@ const exe = path.resolve(process.env.APP_EXE ?? "dist/win-unpacked/UltraScale.ex
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ultrascale window ğ#-"));
 const local = path.join(folder, "a photo 100% #1.jpg");
 await sharp({ create: { width: 320, height: 200, channels: 3, background: "#2a8" } }).jpeg().toFile(local);
-const photos = [local];
+// an iPhone-style photo: it goes through its own reader process
+const heic = path.join(folder, "phone.heic");
+fs.copyFileSync(path.join(import.meta.dirname, "app/p3-by-number.heic"), heic);
+const photos = [local, heic];
 if (windows) {
   // C:\x is also \\localhost\C$\x, which is what a NAS looks like to the app
   const network = `\\\\localhost\\${local[0]}$${local.slice(2)}`;
@@ -72,7 +75,7 @@ try {
   await until(() => js(`document.querySelectorAll("button.group").length===${photos.length}`), "the photos");
   for (let i = 0; i < photos.length; i++) {
     await js(`document.querySelectorAll("button.group")[${i}].click()`);
-    await until(() => js(`document.querySelector("img.object-contain")?.naturalWidth===320`), `the preview of ${photos[i]}`, 20000);
+    await until(() => js(`document.querySelector("img.object-contain")?.naturalWidth===${photos[i] === heic ? 640 : 320}`), `the preview of ${photos[i]}`, 20000);
     console.log("shown:", photos[i]);
   }
   await until(() => js(`[...document.querySelectorAll("button.group img")].every(i=>i.src.startsWith("data:"))`), "the small pictures");

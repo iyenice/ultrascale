@@ -43,8 +43,9 @@ export function readHeic(input: string, output?: string) {
         // the decoder keeps its memory, so let it go when there is no more work
         if (waiting.size === 0) idle = setTimeout(letGo, 20_000);
       });
-      started.on("exit", () => {
+      started.on("exit", (code) => {
         if (worker !== started) return; // let go on purpose, or already replaced
+        logit("The HEIC reader ended unexpectedly, code ", code);
         worker = null;
         waiting.forEach((job) => job.reject(new Error("The HEIC reader stopped.")));
         waiting.clear();
