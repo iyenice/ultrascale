@@ -111,16 +111,23 @@ export function wireRunner() {
 }
 
 /** Crops via sharp in the main process so huge images never freeze the UI. */
-async function cropToFile(item: QueueItem): Promise<string> {
+async function cropToFile(item: QueueItem, onWhite = false): Promise<string> {
   return window.electron.invoke(ELECTRON_COMMANDS.CROP_IMAGE, {
     path: item.path,
     crop: item.crop!,
     name: item.name,
+    onWhite,
   });
 }
+const prepare = (item: QueueItem, onWhite: boolean): Promise<string> =>
+  item.crop
+    ? cropToFile(item, onWhite)
+    : invoke(ELECTRON_COMMANDS.PREPARE_INPUT, { path: item.path, onWhite });
+/** JPG knows no transparency, so what is see-through becomes white. */
+const needsWhite = () => (get(extraFormatAtom) || get(saveImageAsAtom)) === "jpg";
 
 /** Makes one result, or finds the one made earlier. Throws `Ended` when it cannot. */
-async function runOne(item: QueueItem, redo: boolean): Promise<void> {
+async function runOne(item: QueueItem, redo: boolean, next?: QueueItem): Promise<void> {
   patch(item.id, {
     status: "working",
     step: "prepare",
@@ -133,13 +140,7 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
     outHeight: undefined,
     outSize: undefined,
   });
-  let source: string;
-  try {
-    source = item.crop ? await cropToFile(item) : await invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path);
-  } catch {
-    throw new Ended(false, "Could not read the image.");
-  }
-  goOn();
+  let source = "";
   const model = get(selectedModelIdAtom);
   const engine = model.startsWith("engine:") ? model.slice(7) : null;
   const extra = get(extraFormatAtom);
@@ -216,17 +217,28 @@ async function runOne(item: QueueItem, redo: boolean): Promise<void> {
       outWidth: info?.width || undefined,
       outHeight: info?.height || undefined,
       outSize: info?.size || undefined,
-      source: item.crop ? source : undefined,
+      source: (item.crop && source) || undefined,
       ...more,
     });
   };
 
   let result = await plan(faceModel !== "off");
   if (result.done) {
+    // only a cropped photo needs its part again, to show it beside the result
+    if (item.crop) source = await cropToFile(item).catch(() => "");
     return succeed(result.file, {
       note: "Used existing output file (turn on Redo existing results to reprocess).",
     });
   }
+  try {
+    source = await prepare(item, needsWhite());
+    goOn();
+  } catch (error) {
+    await invoke(ELECTRON_COMMANDS.DISCARD_RESULT, result.work);
+    throw error instanceof Ended ? error : new Ended(false, "Could not read the image.");
+  }
+  // While this one is upscaled, the processor is free to get the next one ready.
+  if (next && !next.crop) prepare(next, needsWhite()).catch(() => {});
   let faceLoad = false;
   if (faceModel !== "off") {
     const state = await invoke(ELECTRON_COMMANDS.FACE_GET_STATE);
@@ -407,7 +419,8 @@ export async function runQueue(ids?: string[], redo = false) {
     if (!item) continue;
     if (many) appStore.set(activeIdAtom, id);
     try {
-      await runOne(item, redo);
+      const later = wanted[wanted.indexOf(id) + 1];
+      await runOne(item, redo, get(queueAtom).find((entry) => entry.id === later));
       done++;
     } catch (error: any) {
       tracker = null;
@@ -480,7 +493,7 @@ export const needsView = (item: QueueItem) => /\.(tiff?|bmp|avif|heic|heif|hif)$
 export async function openView(item: QueueItem) {
   if (!needsView(item)) return;
   const view = await window.electron
-    .invoke(ELECTRON_COMMANDS.PREPARE_INPUT, item.path)
+    .invoke(ELECTRON_COMMANDS.PREPARE_INPUT, { path: item.path })
     .catch(() => undefined);
   if (!view) patch(item.id, { view, note: "This photo could not be opened." });
   else if (view !== item.view) patch(item.id, { view });

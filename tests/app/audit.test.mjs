@@ -127,7 +127,7 @@ test("Stop while a photo is being prepared does not start the engine", async () 
   await app.open(a);
   // a large photo from a slow drive
   await app.mainJs(`electron.ipcMain.removeHandler("Workspace: Prepare Input");
-    electron.ipcMain.handle("Workspace: Prepare Input", (_e, file) => new Promise((r) => setTimeout(() => r(file), 1500)))`);
+    electron.ipcMain.handle("Workspace: Prepare Input", (_e, { path }) => new Promise((r) => setTimeout(() => r(path), 1500)))`);
   await app.click("^Upscale image$");
   await wait(300);
   await app.click("^Stop$");

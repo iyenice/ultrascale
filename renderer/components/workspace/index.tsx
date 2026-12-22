@@ -195,13 +195,18 @@ const Workspace = () => {
             </div>
           )}
 
-          {active && needsView(active) && !active.view && (
+          {/* A soft backdrop from the small preview. A live blur of the full photo
+              kept a processor core or the graphics card busy during the work. */}
+          {active && working && active.thumb && (
+            <img src={active.thumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          )}
+          {active && !working && needsView(active) && !active.view && (
             <p className="absolute inset-0 flex items-center justify-center text-sm text-base-content/55">
               {active.note ?? "Opening the photo…"}
             </p>
           )}
-          {active && !finished && (!needsView(active) || active.view) && (
-            <CropStage key={active.id} item={active} cropping={cropping && !working} />
+          {active && !working && !finished && (!needsView(active) || active.view) && (
+            <CropStage key={active.id} item={active} cropping={cropping} />
           )}
 
           {active && finished && (!needsView(active) || active.view || active.source) && (
@@ -213,7 +218,7 @@ const Workspace = () => {
           )}
 
           {active && working && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-base-300/70 backdrop-blur-md">
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-base-300/70">
               <div className="flex w-[380px] flex-col gap-4 rounded-2xl border border-neutral/60 bg-base-100 p-6 shadow-2xl">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

@@ -78,13 +78,13 @@ export function registerWorkspace() {
   // Fast, lossless main-process crop via sharp (handles huge images without blocking UI).
   ipcMain.handle(
     ELECTRON_COMMANDS.CROP_IMAGE,
-    async (_e, payload: { path: string; crop: { x: number; y: number; w: number; h: number }; name: string }) => {
+    async (_e, payload: { path: string; crop: { x: number; y: number; w: number; h: number }; name: string; onWhite?: boolean }) => {
       const sharp = loadSharp();
       const dir = path.join(app.getPath("userData"), "temp");
       fs.mkdirSync(dir, { recursive: true });
       const job = fs.mkdtempSync(path.join(dir, "crop-"));
       const out = path.join(job, `${path.parse(payload.name).name}_crop.png`);
-      const image = openImage(sharp, await readable(payload.path)).rotate();
+      const image = openImage(sharp, await readable(payload.path, payload.onWhite)).rotate();
       const meta = await image.metadata();
       // Crop fractions refer to the image as shown, i.e. after EXIF rotation.
       const iw = meta.autoOrient?.width ?? meta.width ?? 0;
@@ -99,7 +99,9 @@ export function registerWorkspace() {
     },
   );
 
-  ipcMain.handle(ELECTRON_COMMANDS.PREPARE_INPUT, (_e, filePath: string) => readable(filePath));
+  ipcMain.handle(ELECTRON_COMMANDS.PREPARE_INPUT, (_e, payload: { path: string; onWhite?: boolean }) =>
+    readable(payload.path, payload.onWhite),
+  );
 
   // Small preview for the file strip, plus the size as shown (after rotation).
   ipcMain.handle(ELECTRON_COMMANDS.THUMBNAIL, async (_e, filePath: string) => {

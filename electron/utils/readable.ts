@@ -60,7 +60,7 @@ export function readHeic(input: string, output?: string) {
 const isSrgb = (icc: Buffer) =>
   icc.includes("sRGB", 0, "latin1") || icc.includes(Buffer.from("\0s\0R\0G\0B", "latin1"));
 
-async function make(file: string): Promise<string> {
+async function make(file: string, onWhite: boolean): Promise<string> {
   const sharp = loadSharp();
   if (NATIVE.test(file)) {
     const meta = await sharp(file, { limitInputPixels: false })
@@ -69,7 +69,7 @@ async function make(file: string): Promise<string> {
     const upright = !meta?.orientation || meta.orientation === 1;
     const plainColour =
       !meta || (/^(srgb|b-w|rgb16|grey16)$/.test(meta.space ?? "srgb") && (!meta.icc || isSrgb(meta.icc)));
-    if (upright && plainColour) return file;
+    if (upright && plainColour && !(onWhite && meta?.hasAlpha)) return file;
   }
   const temp = path.join(app.getPath("userData"), "temp");
   fs.mkdirSync(temp, { recursive: true });
@@ -77,11 +77,11 @@ async function make(file: string): Promise<string> {
   const out = path.join(fs.mkdtempSync(path.join(temp, "input-")), `${path.parse(file).name}.png`);
   const started = Date.now();
   if (HEIC.test(file)) await readHeic(file, out);
-  else
-    await openImage(sharp, file)
-      .rotate()
-      .png({ compressionLevel: 0 }) // drops the profile after converting to sRGB
-      .toFile(out);
+  else {
+    let image = openImage(sharp, file).rotate();
+    if (onWhite) image = image.flatten({ background: "#ffffff" });
+    await image.png({ compressionLevel: 0 }).toFile(out); // drops the profile after converting to sRGB
+  }
   logit(`🖼 Prepared ${path.basename(file)} in ${Date.now() - started} ms`);
   return out;
 }
@@ -102,10 +102,14 @@ function dropOldest() {
   }
 }
 
-/** Path of a file the engine reads correctly; made once per version of a file. */
-export async function readable(file: string): Promise<string> {
+/**
+ * Path of a file the engine reads correctly; made once per version of a file.
+ * `onWhite` is for JPG results: without a background, a transparent picture
+ * would show the colour that happens to be stored underneath.
+ */
+export async function readable(file: string, onWhite = false): Promise<string> {
   const stat = fs.statSync(file);
-  const key = `${file}|${stat.size}|${stat.mtimeMs}`;
+  const key = `${file}|${stat.size}|${stat.mtimeMs}|${onWhite ? "white" : ""}`;
   const known = await made.get(key)?.catch(() => null);
   if (known && fs.existsSync(known)) {
     const job = made.get(key)!;
@@ -113,7 +117,7 @@ export async function readable(file: string): Promise<string> {
     made.set(key, job);
     return known;
   }
-  const job = make(file);
+  const job = make(file, onWhite);
   made.set(key, job);
   job.then(dropOldest, () => made.delete(key));
   return job;

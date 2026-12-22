@@ -170,3 +170,37 @@ test("the window cannot reach commands or files it has no business with", async 
   assert.equal(prefs.contextIsolation, true);
   await assert.rejects(app.js(`window.electron.invoke("some other command")`), /unknown command/i);
 });
+
+test("a transparent picture gets a white background in a JPG, not its hidden colour", async () => {
+  // see-through, but the pixels underneath are green
+  const clear = { create: { width: 40, height: 30, channels: 4, background: { r: 0, g: 255, b: 0, alpha: 0 } } };
+  await sharp(clear).png().toFile(photo("logo.png"));
+  await sharp(clear).webp({ lossless: true, exact: true }).toFile(photo("logo-w.webp"));
+  await app.start();
+  for (const saveImageAs of ["jpg", "png"]) {
+    await app.settings({ selectedModelId: MODEL, saveImageAs });
+    await app.open(photo("logo.png"), photo("logo-w.webp"));
+    await app.upscale();
+  }
+  for (const f of app.outputs().filter((f) => f.endsWith(".jpg")))
+    assert.ok((await look(photo(f))).rgb.every((v) => v > 250), `${f}: ${(await look(photo(f))).rgb}`);
+  const png = await sharp(photo(app.outputs().find((f) => f.startsWith("logo_") && f.endsWith(".png")))).stats();
+  assert.equal(png.channels[3].max, 0, "a PNG stays transparent");
+});
+
+test("the next photo is prepared while the one before is upscaled", async () => {
+  const files = [];
+  for (const n of ["a", "b", "c"]) files.push(await picture(photo(`${n}.tif`)));
+  app.engine({ ms: 1500 });
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(...files);
+  await app.mainJs(`globalThis.asked=[];const real=electron.ipcMain._invokeHandlers.get("Workspace: Prepare Input");
+    electron.ipcMain.removeHandler("Workspace: Prepare Input");
+    electron.ipcMain.handle("Workspace: Prepare Input",(e,...a)=>{globalThis.asked.push({file:a[0].path,at:Date.now()});return real(e,...a)})`);
+  await app.upscale();
+  const asked = await app.mainJs(`return globalThis.asked`);
+  const second = asked.find((x) => x.file.endsWith("b.tif"));
+  assert.ok(second.at < app.runs("end")[0].at, "b was prepared only after a had finished");
+  assert.equal(app.outputs().length, 3);
+});
