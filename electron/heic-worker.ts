@@ -17,6 +17,25 @@ export function heicProfile(file: Buffer): Buffer | null {
   return file.subarray(at + 8, at - 4 + size);
 }
 
+/**
+ * Some cameras only name their colour space by number. 12 is Display P3; with
+ * the usual sRGB curve it is the same as the profile iPhones embed.
+ */
+export function namesDisplayP3(file: Buffer): boolean {
+  const at = file.indexOf("colrnclx", 0, "latin1");
+  if (at < 0 || at + 12 > file.length) return false;
+  const [primaries, curve] = [file.readUInt16BE(at + 8), file.readUInt16BE(at + 10)];
+  return primaries === 12 && [1, 2, 6, 13].includes(curve);
+}
+let p3: Buffer | null = null;
+async function displayP3(sharp: any): Promise<Buffer> {
+  if (!p3) {
+    const dot = sharp({ create: { width: 1, height: 1, channels: 3, background: "#000" } });
+    p3 = (await sharp(await dot.withIccProfile("p3").png().toBuffer()).metadata()).icc as Buffer;
+  }
+  return p3;
+}
+
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -63,7 +82,7 @@ async function open(input: string, preview: boolean) {
   source = source.removeAlpha();
   // shrink first: the colour step then has almost nothing to do
   if (preview) source = source.resize(176, 132, { fit: "cover" });
-  const profile = heicProfile(file);
+  const profile = heicProfile(file) ?? (namesDisplayP3(file) ? await displayP3(sharp) : null);
   if (profile) {
     const png = await source.png({ compressionLevel: 0 }).toBuffer();
     source = sharp(tagPng(png, profile), { limitInputPixels: false });

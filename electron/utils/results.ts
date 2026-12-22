@@ -10,6 +10,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { DISK_FULL, PHOTO_GONE } from "./plain-error";
 
 type Entry = { file: string; source: string; settings: string };
 type Index = { results: Entry[]; unfinished: string[] };
@@ -81,13 +82,18 @@ export class Results {
         `The result would have ${Math.round((width * height) / 1e6)} megapixels. The most that can be saved is ${Math.floor(2 ** 31 / 3e6)}. Choose a smaller size.`,
       );
 
+    let source: string;
+    try {
+      source = this.identity(request.source);
+    } catch {
+      throw new Error(PHOTO_GONE);
+    }
     const folder = request.folder || path.dirname(request.source);
     try {
       fs.mkdirSync(folder, { recursive: true });
     } catch {
       throw new Error(`The output folder could not be opened: ${folder}`);
     }
-    const source = this.identity(request.source);
     const settings = JSON.stringify(request.settings);
     const index = this.read();
     const base = `${path.parse(request.source).name}${request.label}`;
@@ -109,6 +115,14 @@ export class Results {
       );
     const work = path.join(folder, `unfinished_ultrascale_${crypto.randomBytes(4).toString("hex")}.${ext}`);
     if (!done) {
+      // Found out now, not after an hour of upscaling.
+      try {
+        fs.writeFileSync(work, "");
+      } catch (error: any) {
+        throw new Error(
+          error?.code === "ENOSPC" ? DISK_FULL : `Nothing can be saved in this folder: ${folder}. Choose another output folder.`,
+        );
+      }
       index.unfinished.push(work);
       this.write(index);
     }

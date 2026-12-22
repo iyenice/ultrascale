@@ -15,6 +15,8 @@ import { send } from "../main-window";
 import { download } from "../utils/download";
 import { runProgram } from "../utils/jobs";
 import logit from "../utils/logit";
+import { NOT_SAVED, plainError } from "../utils/plain-error";
+import { isWhole } from "../utils/whole-file";
 import { percentReader } from "../utils/percent";
 
 type EngineId = "realcugan" | "waifu2x" | "jxl";
@@ -182,6 +184,7 @@ export async function runAddOn(job: UpscaleJob, work: string, onPercent: (value:
       },
     });
     if (run.stopped) return false;
+    if (run.code === 0 && fs.existsSync(raw) && !isWhole(raw)) throw new Error(NOT_SAVED);
     if (run.code !== 0 || !fs.existsSync(raw))
       throw new Error(run.text.slice(-400).trim() || `The engine stopped with code ${run.code}.`);
     let image = loadSharp()(raw, { limitInputPixels: false }).keepMetadata();
@@ -275,7 +278,7 @@ export function registerEngines() {
     try {
       return { ok: await convertOutput(payload) };
     } catch (error: any) {
-      return { ok: false, error: error?.message ?? String(error) };
+      return { ok: false, error: plainError(error) };
     }
   });
 }

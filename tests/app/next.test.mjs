@@ -204,3 +204,62 @@ test("the next photo is prepared while the one before is upscaled", async () => 
   assert.ok(second.at < app.runs("end")[0].at, "b was prepared only after a had finished");
   assert.equal(app.outputs().length, 3);
 });
+
+test("half a picture from a full disk is not called done", async () => {
+  const a = await picture(photo("a.png"), { w: 200, h: 200 });
+  app.engine({ cut: true });
+  await app.start();
+  for (const saveImageAs of ["png", "jpg", "webp"]) {
+    await app.settings({ selectedModelId: MODEL, saveImageAs });
+    if ((await app.items()).length === 0) await app.open(a);
+    await app.upscale();
+    assert.match((await app.items()).join(), /could not be saved/, saveImageAs);
+    assert.deepEqual(app.outputs(), [], saveImageAs);
+  }
+});
+
+test("a folder that takes no files is found out before the work", async () => {
+  const a = await picture(photo("a.png"));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL, savedOutputPath: "/proc/self" });
+  await app.open(a);
+  await app.upscale();
+  assert.match((await app.items()).join(), /Nothing can be saved in this folder/);
+  assert.equal(app.runs().length, 0);
+});
+
+test("a photo that is gone is said to be gone, and its folder is not made again", async () => {
+  const a = await picture(photo("trip", "a.png"));
+  const b = await picture(photo("b.png"));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(a, b);
+  await wait(500);
+  fs.rmSync(photo("trip"), { recursive: true });
+  await app.upscale();
+  assert.match((await app.items()).join(), /no longer there/);
+  assert.equal(fs.existsSync(photo("trip")), false);
+  assert.equal(app.outputs().length, 1);
+});
+
+test("a protected app folder is explained instead of nothing happening", async () => {
+  fs.writeFileSync(app.data(), "in the way"); // so the data folder cannot be made
+  const p = app.spawn([]);
+  let said = "";
+  for (const s of [p.stdout, p.stderr]) s.on("data", (d) => (said += d));
+  const code = await Promise.race([new Promise((r) => p.on("exit", r)), wait(8000)]);
+  p.kill("SIGKILL");
+  assert.equal(code, 1);
+  assert.match(said, /cannot start here|nothing can be saved in this folder/i);
+});
+
+test("a HEIC that names Display P3 only by number keeps its colours", async () => {
+  // stored as 100,199,90 in Display P3, which is about 46,203,73 in sRGB
+  fs.copyFileSync(path.join(import.meta.dirname, "p3-by-number.heic"), photo("c.heic"));
+  await app.start();
+  await app.settings({ selectedModelId: MODEL });
+  await app.open(photo("c.heic"));
+  await app.upscale(60000);
+  const { rgb } = await look(photo(app.outputs()[0]));
+  assert.ok([46, 203, 73].every((v, i) => Math.abs(v - rgb[i]) < 6), `${rgb}`);
+});

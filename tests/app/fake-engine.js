@@ -58,6 +58,8 @@ process.on("SIGTERM", () => {
   const { data, info } = await sharp(input).keepIccProfile().raw().toBuffer({ resolveWithObject: true });
   const raw = { width: info.width, height: info.height, channels: info.channels };
   await sharp(data, { raw }).resize(width, null, { kernel: "nearest" }).toFormat(arg("-f") ?? "png").toFile(output);
+  // a full disk: half a file, and still "success"
+  if (plan.cut) fs.truncateSync(output, Math.floor(fs.statSync(output).size / 2));
   note({ event: "end" });
   process.exit(0);
 })();

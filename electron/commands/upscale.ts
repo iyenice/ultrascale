@@ -14,6 +14,9 @@ import { engineArguments } from "../utils/get-arguments";
 import { execPath, modelsPath } from "../utils/get-resource-paths";
 import { runProgram, stopJobs } from "../utils/jobs";
 import logit from "../utils/logit";
+import { keepAwake } from "../utils/keep-awake";
+import { NOT_SAVED, PHOTO_GONE, plainError } from "../utils/plain-error";
+import { isWhole } from "../utils/whole-file";
 import { percentReader } from "../utils/percent";
 import { ResultPlan, ResultRequest, Results } from "../utils/results";
 import { runAddOn } from "./engines";
@@ -55,7 +58,7 @@ async function runEngine(args: string[], output: string, onPercent: (value: numb
     );
   }
   if (run.code !== 0) throw new Error(`The engine stopped unexpectedly (code ${run.code}).`);
-  if (!fs.existsSync(output)) throw new Error("The engine finished without creating a picture.");
+  if (!isWhole(output)) throw new Error(NOT_SAVED);
 }
 
 async function upscale(job: UpscaleJob, work: string) {
@@ -94,6 +97,7 @@ async function upscale(job: UpscaleJob, work: string) {
     logit("❌ Error copying metadata: ", error?.message ?? error);
     send(ELECTRON_COMMANDS.METADATA_ERROR, error?.message ?? String(error));
   }
+  if (!isWhole(work)) throw new Error(NOT_SAVED);
 }
 
 /** The engine numbers the cards itself, and not always as Windows does. So it
@@ -118,14 +122,13 @@ async function askForCards() {
     );
     return cardsIn(run.text);
   } catch (error) {
-    logit("Could not list the graphics cards: ", describe(error));
+    logit("Could not list the graphics cards: ", plainError(error));
     return [];
   } finally {
     for (const file of [input, output]) fs.rmSync(file, { force: true });
   }
 }
 
-const describe = (error: any): string => error?.message ?? String(error);
 
 export function registerUpscale() {
   const results = new Results(path.join(app.getPath("userData"), "results.json"));
@@ -135,7 +138,7 @@ export function registerUpscale() {
     try {
       return results.plan(request);
     } catch (error) {
-      return { error: describe(error) };
+      return { error: plainError(error) };
     }
   });
   ipcMain.handle(ELECTRON_COMMANDS.TEMP_FILE, (_e, ext: string) => {
@@ -147,19 +150,20 @@ export function registerUpscale() {
     try {
       return { ok: true, file: await results.finish(plan) };
     } catch (error) {
-      return { ok: false, error: `The result could not be saved: ${describe(error)}` };
+      return { ok: false, error: `The result could not be saved: ${plainError(error)}` };
     }
   });
   ipcMain.handle(ELECTRON_COMMANDS.DISCARD_RESULT, (_e, work: string) => results.discard(work));
 
   ipcMain.handle(ELECTRON_COMMANDS.UPSCALE, async (_e, payload: { job: UpscaleJob; work: string }) => {
     try {
-      await upscale(payload.job, payload.work);
+      await keepAwake(() => upscale(payload.job, payload.work));
       return { ok: true };
     } catch (error) {
       if (error instanceof Stopped) return { ok: false, stopped: true };
-      logit("❌ Upscale failed: ", describe(error));
-      return { ok: false, error: describe(error) };
+      if (!fs.existsSync(payload.job.metadataFrom)) error = new Error(PHOTO_GONE);
+      logit("❌ Upscale failed: ", plainError(error));
+      return { ok: false, error: plainError(error) };
     } finally {
       getMainWindow()?.setProgressBar(-1);
     }

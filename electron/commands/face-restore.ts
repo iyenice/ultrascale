@@ -17,6 +17,7 @@ import path from "path";
 import { ELECTRON_COMMANDS } from "../../common/electron-commands";
 import { getDetectedGpus } from "../utils/gpus";
 import { send } from "../main-window";
+import { keepAwake } from "../utils/keep-awake";
 import { download } from "../utils/download";
 import logit from "../utils/logit";
 
@@ -283,7 +284,7 @@ export function registerFaceRestore() {
     const deviceId = await resolveDeviceId(payload.deviceId);
     if (cancels !== before) return { ok: false, error: "Face restoration was stopped." };
     const started = Date.now();
-    const result: any = await runJob(payload, device, deviceId);
+    const result: any = await keepAwake(() => runJob(payload, device, deviceId));
     if (result.ok) logit(`🙂 Face restore: ${result.faces} face(s) in ${Date.now() - started} ms`);
     else {
       logit("🙂 Face restore failed: ", result.error);
